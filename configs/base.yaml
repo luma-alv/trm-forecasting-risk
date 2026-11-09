@@ -56,3 +56,11 @@ regime_switching:
 business:
   exposure_currency: USD
   base_currency: COP
+banrep:
+  # SUAMECA exports copied from the team's datasets folder (ignored by Git).
+  trm_daily_path: data/raw/banrep/trm_daily.csv
+  tes_path: data/raw/banrep/tes_zero_coupon.csv
+  features_path: data/processed/banrep_tes_features.csv
+  # A TES rate observed on day d is used from d + min_lag_days onwards.
+  min_lag_days: 1
+  max_age_days: 7
