@@ -70,3 +70,25 @@ fred:
   raw_dir: data/raw/fred
   start_date: "2007-01-01"
   series: [DFF, DGS3MO, DGS2, DGS10, T10YIE, DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS]
+  # Availability. A value first seen in ALFRED on vintage date R is used from
+  # R + use_delay_days (the decision is taken in the morning; FRED updates
+  # during the day). First releases are stored by `python -m
+  # trm_forecast.data.fred --lags` as <series>_first_release.csv.
+  use_delay_days: 1
+  # Dates before ALFRED tracks a series use fallback_min_lag_days: per
+  # observation weekday (Mon..Sun), the lag_quantile of first-release lags
+  # plus use_delay_days.
+  lag_quantile: 0.99
+  # Measured on 2026-11-09 (data/raw/fred/publication_lags.csv); rerun --lags
+  # and update after re-downloading.
+  fallback_min_lag_days:
+    DFF: [4, 4, 6, 6, 6, 6, 5]
+    DGS3MO: [4, 4, 6, 6, 6, 6, 6]
+    DGS2: [4, 4, 6, 6, 6, 6, 6]
+    DGS10: [4, 4, 6, 6, 6, 6, 6]
+    T10YIE: [3, 2, 3, 5, 5, 5, 5]
+    DTWEXBGS: [9, 8, 7, 6, 5, 9, 9]
+    VIXCLS: [2, 2, 2, 2, 5, 4, 4]
+    DCOILBRENTEU: [10, 11, 10, 9, 12, 10, 10]
+    DEXMXUS: [9, 8, 7, 6, 5, 9, 9]
+    DEXBZUS: [9, 8, 7, 6, 5, 9, 9]

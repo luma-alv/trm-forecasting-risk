@@ -313,6 +313,185 @@ def fred_wide(series: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     return wide.reset_index()
 
 
+def first_release_dates(
+    series_id: str,
+    api_key: str,
+    start_date: date | datetime | str,
+    *,
+    window_years: int = 4,
+    config: FREDSourceConfig | None = None,
+    http_get: Callable[[str, float], bytes] | None = None,
+) -> pd.Series:
+    """First ALFRED vintage date of each non-missing observation.
+
+    FRED caps a vintage request at 2000 vintage dates, so the realtime axis is
+    split into windows of ``window_years``; the earliest ``realtime_start``
+    across windows is the first release. Windows before the series entered
+    ALFRED are skipped. Observations first seen on the earliest tracked
+    vintage are dropped: that date is when ALFRED started tracking, not when
+    the value was published. The result is indexed by observation date.
+    """
+    start = pd.Timestamp(_iso_date(start_date))
+    edges = list(pd.date_range(start, pd.Timestamp.today(), freq=f"{window_years}YS"))
+    edges = [start] + [edge for edge in edges if edge > start]
+    parts = []
+    for index, window_start in enumerate(edges):
+        is_last = index == len(edges) - 1
+        window_end = OPEN_ENDED if is_last else edges[index + 1] - pd.Timedelta(days=1)
+        try:
+            download = download_fred_series(
+                series_id,
+                api_key,
+                start,
+                realtime_start=window_start,
+                realtime_end=window_end,
+                output_type=4,
+                config=config,
+                http_get=http_get,
+            )
+        except EmptyResponseError:
+            continue
+        except IngestionHTTPError as exc:
+            if "does not exist in ALFRED" in str(exc):
+                continue
+            raise
+        raw = raw_frame(download).drop_duplicates()
+        parts.append(normalize_fred_observations(raw, vintages=True))
+    if not parts:
+        raise EmptyResponseError(f"ALFRED has no vintages for {series_id}")
+    vintages = pd.concat(parts, ignore_index=True)
+    vintages = vintages[vintages["value"].notna()]
+    first = vintages.groupby("date")["realtime_start"].min()
+    first = first[first > vintages["realtime_start"].min()]
+    return first.rename(series_id)
+
+
+def release_lags(first_release: pd.Series) -> pd.Series:
+    """Calendar days from each observation date (index) to its first release."""
+    index = pd.DatetimeIndex(first_release.index)
+    return (pd.to_datetime(first_release) - index.to_series(index=first_release.index)).dt.days
+
+
+def release_available_from(first_release: pd.Series, use_delay_days: int = 1) -> pd.Series:
+    """First morning on which each released value can be used.
+
+    A value first seen on vintage date R was published during R, so it is
+    usable from R + ``use_delay_days``. A vintage dated before its own
+    observation (an ALFRED recording artifact on US holidays) is moved to the
+    observation date first, so availability never precedes the data.
+    """
+    if use_delay_days < 0:
+        raise ValueError("use_delay_days must be non-negative")
+    released = pd.to_datetime(first_release)
+    observed = pd.Series(pd.DatetimeIndex(first_release.index), index=first_release.index)
+    return released.where(released >= observed, observed) + pd.Timedelta(days=use_delay_days)
+
+
+def save_first_releases(first_release: pd.Series, raw_dir: str | Path) -> Path:
+    """Write ``<series_id>_first_release.csv`` (``date``, ``first_release``)."""
+    directory = Path(raw_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{first_release.name}_first_release.csv"
+    frame = pd.DataFrame({"date": first_release.index, "first_release": first_release.to_numpy()})
+    frame.to_csv(path, index=False, date_format="%Y-%m-%d")
+    return path
+
+
+def load_first_releases(path: str | Path) -> pd.Series:
+    """Read a stored first-release file; dates must be unique and parseable."""
+    frame = pd.read_csv(path, dtype=str)
+    if list(frame.columns) != ["date", "first_release"]:
+        raise DataValidationError(f"unexpected first-release columns in {path}")
+    parsed = {
+        column: pd.to_datetime(frame[column], format="%Y-%m-%d", errors="coerce")
+        for column in frame.columns
+    }
+    if any(values.isna().any() for values in parsed.values()):
+        raise DataValidationError(f"invalid dates in {path}")
+    if parsed["date"].duplicated().any():
+        raise DuplicateDateError(f"repeated observation dates in {path}")
+    name = Path(path).name.removesuffix("_first_release.csv")
+    return pd.Series(parsed["first_release"].to_numpy(), index=parsed["date"], name=name)
+
+
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MIN_WEEKDAY_OBS = 30
+
+
+def publication_lag_days(lags: pd.Series, quantile: float = 0.99, use_delay_days: int = 1) -> int:
+    """``min_lag_days`` for ``align_asof`` from first-release lags.
+
+    ``lags`` holds calendar days between each observation date (index) and
+    its first ALFRED vintage date. A value first seen on vintage date R was
+    published at some time during R, so a decision taken on the morning of a
+    day can only use it from R + ``use_delay_days``. The rule is the ceiling
+    of the ``quantile`` of the lags plus that delay. The maximum is not used:
+    a single outage would push every origin onto stale data.
+    """
+    if not 0 < quantile <= 1:
+        raise ValueError("quantile must be in (0, 1]")
+    if use_delay_days < 0:
+        raise ValueError("use_delay_days must be non-negative")
+    values = pd.Series(lags, dtype=float).dropna()
+    if values.empty:
+        raise ValueError("no publication lags to summarize")
+    if (values < 0).any():
+        raise DataValidationError("negative publication lags: a value released before its date")
+    return int(np.ceil(values.quantile(quantile))) + use_delay_days
+
+
+def publication_lags_by_weekday(
+    lags: pd.Series, quantile: float = 0.99, use_delay_days: int = 1
+) -> list[int]:
+    """``publication_lag_days`` for observations dated Monday ... Sunday.
+
+    Calendar-day lags depend on the weekday of the observation (a Friday value
+    is released on Monday; a weekly release makes Monday values the oldest),
+    so one number per series either leaks or wastes days. Weekdays with fewer
+    than ``MIN_WEEKDAY_OBS`` observations use the all-days rule.
+    """
+    values = pd.Series(lags, dtype=float).dropna()
+    overall = publication_lag_days(values, quantile, use_delay_days)
+    weekday = pd.DatetimeIndex(values.index).day_of_week
+    result = []
+    for day in range(7):
+        subset = values[weekday == day]
+        enough = len(subset) >= MIN_WEEKDAY_OBS
+        result.append(publication_lag_days(subset, quantile, use_delay_days) if enough else overall)
+    return result
+
+
+def summarize_publication_lags(
+    first_releases: Mapping[str, pd.Series], quantile: float = 0.99, use_delay_days: int = 1
+) -> pd.DataFrame:
+    """Per-series first-release lag summary and fallback ``min_lag_days`` by weekday.
+
+    ALFRED dates some observations before their own date (e.g. VIX on US
+    holidays carries the previous Friday's vintage date). Those negative lags
+    are vintage-recording artifacts, not publication delays; they are left
+    out of the quantiles and counted in ``n_negative``.
+    """
+    rows = []
+    for series_id, first_release in first_releases.items():
+        all_lags = release_lags(first_release)
+        lags = all_lags[all_lags >= 0]
+        by_weekday = publication_lags_by_weekday(lags, quantile, use_delay_days)
+        rows.append(
+            {
+                "series_id": series_id,
+                "tracked_from": all_lags.index.min().date(),
+                "n_obs": len(lags),
+                "n_negative": int((all_lags < 0).sum()),
+                "median": lags.median(),
+                "p90": lags.quantile(0.9),
+                "p99": lags.quantile(0.99),
+                "max": lags.max(),
+                **dict(zip(WEEKDAYS, by_weekday)),
+            }
+        )
+    return pd.DataFrame(rows).set_index("series_id")
+
+
 def download_all(
     series_ids: Iterable[str],
     raw_dir: str | Path,
@@ -334,11 +513,33 @@ def download_all(
     return paths
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    """Download the configured series, or with ``--lags`` their ALFRED first releases."""
+    import argparse
+
     import yaml
 
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--lags", action="store_true", help="download first-release dates")
+    args = parser.parse_args(argv)
     with open("configs/base.yaml", encoding="utf-8") as handle:
         settings = yaml.safe_load(handle)["fred"]
+    if args.lags:
+        key = load_fred_api_key()
+        first_releases = {}
+        for series_id in settings["series"]:
+            first = first_release_dates(series_id, key, settings["start_date"])
+            save_first_releases(first, settings["raw_dir"])
+            first_releases[series_id] = first
+        table = summarize_publication_lags(
+            first_releases, settings["lag_quantile"], settings["use_delay_days"]
+        )
+        table.to_csv(Path(settings["raw_dir"]) / "publication_lags.csv")
+        print(table.to_string())
+        print("\nfallback_min_lag_days for configs/base.yaml (Mon..Sun):")
+        for series_id, row in table[list(WEEKDAYS)].astype(int).iterrows():
+            print(f"    {series_id}: {row.tolist()}")
+        return
     paths = download_all(settings["series"], settings["raw_dir"], settings["start_date"])
     for series_id, path in paths.items():
         frame = load_fred_series(path)

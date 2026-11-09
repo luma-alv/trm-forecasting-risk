@@ -11,12 +11,20 @@ from trm_forecast.data.fred import (
     API_KEY_VARIABLE,
     FREDSourceConfig,
     download_fred_series,
+    first_release_dates,
     fred_wide,
+    load_first_releases,
     load_fred_api_key,
     load_fred_series,
     normalize_fred_observations,
+    publication_lag_days,
+    publication_lags_by_weekday,
     raw_frame,
+    release_available_from,
+    release_lags,
+    save_first_releases,
     save_fred_download,
+    summarize_publication_lags,
 )
 from trm_forecast.data.ingestion import EmptyResponseError, IngestionError, IngestionHTTPError
 from trm_forecast.data.validation import DataValidationError, DuplicateDateError
@@ -185,3 +193,89 @@ def test_initial_release_request_passes_realtime_window_and_output_type():
     assert params["output_type"] == "4"
     with pytest.raises(ValueError, match="output_type"):
         download_fred_series("DEXMXUS", KEY, output_type=7, config=CONFIG, http_get=getter)
+
+
+def test_first_release_dates_take_the_earliest_vintage_across_windows():
+    def getter(url, timeout):
+        window = query(url)["realtime_start"]
+        if window == "2019-06-01":
+            body = json.dumps({"error_message": "The series does not exist in ALFRED but may"})
+            raise HTTPError(url, 400, "Bad Request", {}, io.BytesIO(body.encode()))
+        rows = {
+            # 2020-01-02 is the first tracked vintage: tracking start, not a release.
+            "2020-01-01": [
+                obs("2019-12-31", "1.0", "2020-01-02", "9999-12-31"),
+                obs("2020-03-02", "2.0", "2020-03-03", "9999-12-31"),
+                obs("2020-03-03", ".", "2020-03-04", "9999-12-31"),
+            ],
+            "2024-01-01": [
+                obs("2020-03-02", "2.1", "2024-01-01", "9999-12-31"),
+                obs("2024-05-03", "3.0", "2024-05-06", "9999-12-31"),
+            ],
+        }[window]
+        return json.dumps({"count": len(rows), "observations": rows}).encode()
+
+    first = first_release_dates("DEXMXUS", KEY, "2019-06-01", http_get=getter, config=CONFIG)
+    assert first.name == "DEXMXUS"
+    assert first.to_dict() == {
+        pd.Timestamp("2020-03-02"): pd.Timestamp("2020-03-03"),
+        pd.Timestamp("2024-05-03"): pd.Timestamp("2024-05-06"),
+    }
+    assert release_lags(first).tolist() == [1, 3]
+
+
+def test_other_alfred_errors_are_not_skipped():
+    def getter(url, timeout):
+        raise HTTPError(url, 500, "Server Error", {}, io.BytesIO(b"{}"))
+
+    with pytest.raises(IngestionHTTPError, match="500"):
+        first_release_dates("DFF", KEY, "2024-01-01", http_get=getter, config=CONFIG)
+
+
+def test_release_is_usable_the_day_after_and_never_before_its_date():
+    first = pd.Series(
+        pd.to_datetime(["2024-05-06", "2024-05-24"]),
+        index=pd.to_datetime(["2024-05-03", "2024-05-27"]),
+    )
+    usable = release_available_from(first, use_delay_days=1)
+    assert usable.tolist() == [pd.Timestamp("2024-05-07"), pd.Timestamp("2024-05-28")]
+
+
+def test_first_releases_round_trip(tmp_path):
+    first = pd.Series(
+        pd.to_datetime(["2024-05-06"]), index=pd.to_datetime(["2024-05-03"]), name="DEXBZUS"
+    )
+    path = save_first_releases(first, tmp_path)
+    assert path.name == "DEXBZUS_first_release.csv"
+    loaded = load_first_releases(path)
+    assert loaded.name == "DEXBZUS"
+    assert loaded.to_dict() == first.to_dict()
+
+
+def test_publication_lag_is_a_quantile_plus_the_use_delay():
+    lags = pd.Series([1] * 99 + [6], index=pd.bdate_range("2024-01-01", periods=100))
+    assert publication_lag_days(lags, quantile=0.5) == 2
+    assert publication_lag_days(lags, quantile=1.0) == 7
+    with pytest.raises(DataValidationError, match="negative"):
+        publication_lag_days(pd.Series([-1, 1]))
+    with pytest.raises(ValueError, match="no publication lags"):
+        publication_lag_days(pd.Series([], dtype=float))
+
+
+def test_weekday_lags_follow_the_weekly_release_and_fall_back_when_sparse():
+    dates = pd.bdate_range("2024-01-01", periods=200)
+    # Weekly Monday release: Monday values wait a week, Friday values 3 days.
+    lags = pd.Series(np.where(dates.day_of_week == 4, 3, 7 - dates.day_of_week), index=dates)
+    by_day = publication_lags_by_weekday(lags, quantile=1.0, use_delay_days=1)
+    assert by_day[:5] == [8, 7, 6, 5, 4]
+    assert by_day[5:] == [8, 8]  # no weekend observations: all-days rule
+
+
+def test_summary_counts_negative_lags_without_using_them():
+    dates = pd.bdate_range("2024-01-01", periods=100)
+    first = pd.Series(dates + pd.Timedelta(days=1), index=dates, name="VIXCLS")
+    first.iloc[0] = dates[0] - pd.Timedelta(days=3)
+    table = summarize_publication_lags({"VIXCLS": first}, quantile=1.0)
+    assert table.loc["VIXCLS", "n_negative"] == 1
+    assert table.loc["VIXCLS", "max"] == 1
+    assert table.loc["VIXCLS", "Mon"] == 2
