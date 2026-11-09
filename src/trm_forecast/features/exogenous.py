@@ -12,6 +12,7 @@ For a TES rate observed on day d this assumes the BanRep zero-coupon curve for
 d is published before the next session; check that assumption against the
 source before relying on same-week effects.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -76,7 +77,11 @@ def align_asof(
         raise ValueError("max_age_days must be at least min_lag_days")
     if exogenous["date"].duplicated().any():
         raise ValueError("exogenous dates must be unique")
-    columns = [column for column in exogenous.columns if column != "date"] if columns is None else list(columns)
+    columns = (
+        [column for column in exogenous.columns if column != "date"]
+        if columns is None
+        else list(columns)
+    )
     origin_index = pd.DatetimeIndex(pd.to_datetime(origins)).normalize()
     if origin_index.has_duplicates:
         raise ValueError("origins must be unique")
