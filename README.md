@@ -45,7 +45,7 @@ Tres reglas guían todo el trabajo:
 | Evaluación económica (ahorro frente al primer día) | Hecho |
 | Tasas TES de BanRep como variables | Hecho (notebook 10) |
 | Calendario de días hábiles de Colombia | Hecho |
-| Variables de EE. UU. y globales (FRED) | Pendiente |
+| Variables de EE. UU. y globales (FRED) con su rezago real de publicación | Hecho (notebook 11) |
 | Pronóstico probabilístico de trayectorias y P(mejor día) | Pendiente |
 | Redes (LSTM/GRU) y prototipo en AWS | Pendiente |
 
@@ -59,7 +59,7 @@ su copia local.
 | datos.gov.co `ceyp-9c7c` | TRM certificada, una fila por certificación | `data/raw/trm_full_records.json` (se descarga) |
 | BanRep SUAMECA | TRM vigente por día calendario | `data/raw/banrep/trm_daily.csv` |
 | BanRep SUAMECA | TES cero cupón, pesos y UVR, a 1, 5 y 10 años | `data/raw/banrep/tes_zero_coupon.csv` |
-| FRED | Tasas de EE. UU., dólar, VIX, petróleo | Pendiente; requiere `FRED_API_KEY` en `.env` |
+| FRED / ALFRED | Tasas de EE. UU., inflación esperada, dólar, VIX, Brent, MXN, BRL y sus fechas de publicación | `data/raw/fred/` (se descarga; requiere `FRED_API_KEY` en `.env`) |
 
 Para exportar de SUAMECA: buscar la serie, descargar en CSV y guardar con el nombre de la tabla.
 El archivo `.env` (también ignorado por Git) lleva la llave de FRED:
@@ -89,6 +89,9 @@ docs/technical-notes.md  Detalle técnico de cada experimento y sus resultados
 pip install -e '.[dev,models]'
 pytest
 jupyter nbconvert --to notebook --execute --inplace notebooks/10_banrep_tes_exogenous.ipynb
+python -m trm_forecast.data.fred          # descarga las series de FRED
+python -m trm_forecast.data.fred --lags   # fechas de primera publicación (ALFRED)
+jupyter nbconvert --to notebook --execute --inplace notebooks/11_fred_exogenous.ipynb
 ```
 
 Los comandos de descarga de la TRM y de los demás notebooks están en
