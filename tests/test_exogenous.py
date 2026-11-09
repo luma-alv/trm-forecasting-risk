@@ -70,3 +70,28 @@ def test_tes_derived_features_use_same_row_values():
     assert pd.isna(features.loc[1, "tes_breakeven_10y"])
     assert features.loc[1, "d_tes_cop_10y"] == 1.0
     assert "tes_breakeven_5y" not in features
+
+
+def test_per_column_lags_and_ages():
+    exogenous = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            "fast": [1.0, 2.0, 3.0],
+            "slow": [10.0, 20.0, 30.0],
+        }
+    )
+    origins = pd.to_datetime(["2024-01-04", "2024-01-10"])
+    aligned = align_asof(
+        origins,
+        exogenous,
+        min_lag_days={"fast": 1, "slow": 3},
+        max_age_days={"fast": 2, "slow": None},
+    )
+    assert aligned["fast"].iloc[0] == 3.0
+    assert aligned["slow"].iloc[0] == 10.0
+    assert np.isnan(aligned["fast"].iloc[1])
+    assert aligned["slow"].iloc[1] == 30.0
+    with pytest.raises(ValueError, match="no value for columns"):
+        align_asof(origins, exogenous, min_lag_days={"fast": 1})
+    with pytest.raises(ValueError, match="at least min_lag_days"):
+        align_asof(origins, exogenous, min_lag_days={"fast": 1, "slow": 5}, max_age_days=4)

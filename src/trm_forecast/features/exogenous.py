@@ -15,6 +15,8 @@ source before relying on same-week effects.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import pandas as pd
 
 TES_BREAKEVEN_TENORS = (5, 10)
@@ -44,12 +46,21 @@ def tes_derived_features(tes: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
+def _per_column(value, columns: list[str], name: str) -> dict:
+    if isinstance(value, Mapping):
+        missing = set(columns).difference(value)
+        if missing:
+            raise ValueError(f"{name} has no value for columns {sorted(missing)}")
+        return {column: value[column] for column in columns}
+    return dict.fromkeys(columns, value)
+
+
 def align_asof(
     origins,
     exogenous: pd.DataFrame,
     columns=None,
-    min_lag_days: int = 1,
-    max_age_days: int | None = 7,
+    min_lag_days: int | Mapping[str, int] = 1,
+    max_age_days: int | None | Mapping[str, int | None] = 7,
     return_age: bool = False,
 ) -> pd.DataFrame:
     """Value of each exogenous column known at each origin.
@@ -64,17 +75,16 @@ def align_asof(
         Columns to align; defaults to every column except ``date``.
     min_lag_days:
         Calendar days between observation and availability. Must be >= 1 for
-        same-day data that is published after the TRM decision is taken.
+        same-day data that is published after the TRM decision is taken. A
+        mapping gives one value per column (sources publish with different
+        lags).
     max_age_days:
         Values observed more than this many calendar days before the origin
-        become NaN. ``None`` disables the limit.
+        become NaN. ``None`` disables the limit. Also accepts a per-column
+        mapping.
     return_age:
         Add ``age_days__<column>`` with the calendar age of each used value.
     """
-    if min_lag_days < 0:
-        raise ValueError("min_lag_days must be non-negative")
-    if max_age_days is not None and max_age_days < min_lag_days:
-        raise ValueError("max_age_days must be at least min_lag_days")
     if exogenous["date"].duplicated().any():
         raise ValueError("exogenous dates must be unique")
     columns = (
@@ -82,24 +92,31 @@ def align_asof(
         if columns is None
         else list(columns)
     )
+    min_lags = _per_column(min_lag_days, columns, "min_lag_days")
+    max_ages = _per_column(max_age_days, columns, "max_age_days")
+    for column in columns:
+        if min_lags[column] < 0:
+            raise ValueError(f"min_lag_days must be non-negative ({column})")
+        if max_ages[column] is not None and max_ages[column] < min_lags[column]:
+            raise ValueError(f"max_age_days must be at least min_lag_days ({column})")
     origin_index = pd.DatetimeIndex(pd.to_datetime(origins)).normalize()
     if origin_index.has_duplicates:
         raise ValueError("origins must be unique")
     left = pd.DataFrame({"origin": origin_index}).sort_values("origin", ignore_index=True)
     result = left.set_index("origin")
-    lag = pd.Timedelta(days=min_lag_days)
     for column in columns:
+        max_age = max_ages[column]
         observed = exogenous.loc[exogenous[column].notna(), ["date", column]].copy()
         observed["date"] = pd.to_datetime(observed["date"]).dt.normalize()
-        observed["available_from"] = observed["date"] + lag
+        observed["available_from"] = observed["date"] + pd.Timedelta(days=min_lags[column])
         observed = observed.sort_values("available_from")
         merged = pd.merge_asof(
             left, observed, left_on="origin", right_on="available_from", direction="backward"
         )
         age = (merged["origin"] - merged["date"]).dt.days
         values = merged[column]
-        if max_age_days is not None:
-            values = values.where(age <= max_age_days)
+        if max_age is not None:
+            values = values.where(age <= max_age)
         result[column] = values.to_numpy()
         if return_age:
             result[f"age_days__{column}"] = age.to_numpy()
