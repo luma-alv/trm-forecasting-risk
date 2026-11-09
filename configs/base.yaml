@@ -64,3 +64,9 @@ banrep:
   # A TES rate observed on day d is used from d + min_lag_days onwards.
   min_lag_days: 1
   max_age_days: 7
+fred:
+  # Raw downloads (CSV + JSON metadata per series, ignored by Git). The API key
+  # comes from FRED_API_KEY in the environment or .env, never from this file.
+  raw_dir: data/raw/fred
+  start_date: "2007-01-01"
+  series: [DFF, DGS3MO, DGS2, DGS10, T10YIE, DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS]
