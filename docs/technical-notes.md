@@ -291,3 +291,28 @@ Run all tests with:
 ```bash
 ./.venv/bin/python -m pytest
 ```
+
+## BanRep TRM and TES exogenous features
+
+`src/trm_forecast/data/banrep.py` reads SUAMECA CSV exports (UTF-8 with BOM,
+`YYYY/MM/DD` dates under a `Periodo(MMM DD, AAAA)` header). The TRM export has
+one row per calendar day with the TRM in force; gaps, blanks and duplicates
+raise errors. The TES export has zero-coupon rates in percent for the COP and
+UVR curves at 1, 5 and 10 years; missing UVR values stay NaN.
+`src/trm_forecast/data/calendar.py` builds Colombian business days with the
+`holidays` package. `src/trm_forecast/features/exogenous.py` derives curve
+slope, breakeven inflation and daily changes on each TES observation row and
+aligns every column to forecast origins with an as-of join: a value observed
+on day d is used from d + `min_lag_days` (default 1) and becomes missing after
+`max_age_days` (default 7). Paths and both parameters live under `banrep` in
+`configs/base.yaml`.
+
+`notebooks/10_banrep_tes_exogenous.ipynb` audits both exports and the aligned
+features. Of 147 Colombian business days since 2008 whose TRM repeats the
+previous business day, 129 follow a US federal holiday and 16 are the first
+business day of a year; two remain unexplained. On training origins, TES
+changes known at the origin have Spearman correlations of at most about 0.08
+with future TRM log returns at horizons 1, 5 and 10, against about 0.35 with
+the TRM return into the origin (10-year COP rate). These are descriptive
+statistics, not feature selection. The one-day publication lag of the
+zero-coupon curve is an unverified assumption.
