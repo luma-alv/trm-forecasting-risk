@@ -316,3 +316,45 @@ with future TRM log returns at horizons 1, 5 and 10, against about 0.35 with
 the TRM return into the origin (10-year COP rate). These are descriptive
 statistics, not feature selection. The one-day publication lag of the
 zero-coupon curve is an unverified assumption.
+
+## FRED exogenous series and publication delays
+
+`src/trm_forecast/data/fred.py` downloads the series listed under `fred` in
+`configs/base.yaml` (`python -m trm_forecast.data.fred`) into
+`data/raw/fred/<series>.csv` with a JSON metadata file. Requests page until
+FRED's reported count is reached; FRED's `"."` marker becomes NaN and any
+other non-numeric value raises. The API key is read from `FRED_API_KEY` in
+the environment or `.env` and is redacted from stored metadata and error
+messages.
+
+FRED values are published days after their observation date, so "everything
+dated D-1 is known on D" does not hold for FRED as a source.
+`python -m trm_forecast.data.fred --lags` stores the first ALFRED vintage of
+each observation (`<series>_first_release.csv`, requested in realtime
+windows because FRED caps a request at 2000 vintages) and
+`publication_lags.csv`. Median lags are one day or less for the Treasury
+yields, `DFF`, `T10YIE` and `VIXCLS`, five days for the weekly H.10 release
+(`DTWEXBGS`, `DEXMXUS`, `DEXBZUS`) and six days for Brent, with tails of up to
+two weeks. ALFRED dates 33 holiday observations (mostly VIX) before their own
+date; they are counted and clipped to the observation date.
+
+`align_fred` in `src/trm_forecast/features/exogenous.py` builds levels, log
+returns (`r_`) and differences (`d_`) on each series' own observations and
+aligns them to forecast origins. A value is used from its first release plus
+`use_delay_days` (1: the decision is taken in the morning). Before ALFRED
+tracks a series (VIX before 2010-11, Brent before 2011-04, MXN, BRL and
+`T10YIE` before 2014, `DTWEXBGS` before 2019) it uses
+`fallback_min_lag_days`: the 99th percentile of the lag by observation
+weekday plus that delay. `align_asof` now takes lags by weekday or explicit
+per-observation availability and makes availability non-decreasing in the
+observation date, so a late release holds back later values.
+
+`notebooks/11_fred_exogenous.ipynb` audits the downloads and the lags and
+compares the release-based alignment with a naive one-day lag on training
+origins. Under the naive rule MXN, BRL and dollar-index returns dated D-1
+have Spearman correlations of 0.42-0.49 with the TRM return into D and about
+0.10 with the forward one-day return; with release-based availability both
+fall to 0.04 or less. Release-based forward correlations at horizons 1, 5 and
+10 are at most about 0.05 in absolute value. These are descriptive
+statistics, not feature selection. The broad dollar index was introduced
+around 2019 and backfilled, so its earlier values are a reconstruction.
