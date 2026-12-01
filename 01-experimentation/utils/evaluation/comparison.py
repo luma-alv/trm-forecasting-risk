@@ -89,10 +89,19 @@ def clark_west(actual, restricted, unrestricted, horizon: int) -> dict:
     n = len(actual)
     if n <= 2 * horizon:
         raise ValueError("too few observations for this horizon")
-    # TODO(human): build the adjusted loss differential, its HAC t-statistic (use
-    # long_run_variance with lags = horizon - 1) and the one-sided normal p-value, and return
-    # {"statistic": ..., "pvalue": ..., "observations": n}
-    raise NotImplementedError
+    error_restricted = actual - restricted
+    error_unrestricted = actual - unrestricted
+    # f_t = e_r^2 - (e_u^2 - (yhat_r - yhat_u)^2): adds back the noise the larger model pays for
+    adjusted = error_restricted**2 - (error_unrestricted**2 - (restricted - unrestricted) ** 2)
+    variance = long_run_variance(adjusted, horizon - 1)
+    if variance <= 0:
+        return {"statistic": np.nan, "pvalue": np.nan, "observations": n}
+    statistic = adjusted.mean() / np.sqrt(variance / n)
+    return {
+        "statistic": float(statistic),
+        "pvalue": float(stats.norm.sf(statistic)),
+        "observations": n,
+    }
 
 
 def pesaran_timmermann(actual_change, predicted_change) -> dict:

@@ -51,7 +51,7 @@ def _training_samples(
         for position in range(len(levels) - longest)
         if training_start <= dates[position] and dates[position + longest] <= training_end
     ]
-    windows = build_windows(features, positions, config.window)
+    windows = build_windows(features, positions, config.window, config.channels)
     static = weekday_one_hot(dates[positions])
     targets = scaled_targets(levels, features["vol_next"], positions, config.horizons)
     # origins inside the EWMA warm-up or the first window have no complete sample: not samples
@@ -68,6 +68,7 @@ def evaluate_sequence(
     config: SequenceConfig,
     early_stopping_start: str,
     partitions: tuple[str, ...] = ("validation",),
+    exogenous: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, FittedSequenceModel]]:
     """Train one model per evaluated partition and forecast its origin/horizon grid.
 
@@ -83,6 +84,10 @@ def evaluate_sequence(
         date than a validation call).
     partitions:
         Partitions to forecast. Evaluating ``test`` is a one-time decision made after selection.
+    exogenous:
+        Features known at each origin (the model dataset), indexed like ``result.series``. Its
+        ``config.exogenous`` columns become extra window channels; an origin whose window has a
+        missing exogenous value is not a sample and is not forecast.
 
     Returns the prediction table (persistence columns plus ``prediction`` = median, one column
     per quantile, ``model`` and ``status``), the metrics by partition and horizon, and the fitted
@@ -91,6 +96,10 @@ def evaluate_sequence(
     order = tuple(result.partitions)
     stop_start = pd.Timestamp(early_stopping_start)
     features = observation_features(result.series, config.ewma_decay, config.ewma_warmup)
+    if config.exogenous:
+        if exogenous is None or not set(config.exogenous) <= set(exogenous.columns):
+            raise ValueError("exogenous must contain every column listed in config.exogenous")
+        features = features.join(exogenous[list(config.exogenous)].reindex(features.index))
     vol_next = features["vol_next"].to_numpy(dtype=float)
     rows: list[pd.DataFrame] = []
     fitted: dict[str, FittedSequenceModel] = {}
@@ -107,7 +116,7 @@ def evaluate_sequence(
         targets = evaluation_targets(result, config.horizons, (partition,))
         origin_dates = pd.DatetimeIndex(pd.to_datetime(targets["forecast_origin"].unique()))
         origin_positions = result.series.index.get_indexer(origin_dates)
-        windows = build_windows(features, origin_positions, config.window)
+        windows = build_windows(features, origin_positions, config.window, config.channels)
         complete = ~np.isnan(windows).any(axis=(1, 2)) & np.isfinite(vol_next[origin_positions])
         forecasts = np.full(
             (len(origin_dates), len(config.horizons), len(config.quantiles)), np.nan

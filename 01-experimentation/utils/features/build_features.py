@@ -16,5 +16,5 @@ def build_features(series: pd.Series | pd.DataFrame, lags=(1, 2, 5, 10), rolling
         history = values.shift(1)
         result[f"rolling_mean_{window}"] = history.rolling(window).mean()
         result[f"rolling_std_{window}"] = history.rolling(window).std()
-    result["day_of_week"] = result.index.dayofweek
+    result["day_of_week"] = result.index.day_of_week
     return result

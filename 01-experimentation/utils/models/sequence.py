@@ -9,7 +9,7 @@ One sample is one forecast origin t (a TRM observation). Everything in it is kno
 - **Target:** for every horizon h, the cumulative log return from t to t+h divided by
   ``vol_next[t] * sqrt(h)``, where ``vol_next[t]`` is the one-step EWMA volatility that uses
   returns up to and including t. Scaling by volatility puts calm and turbulent periods, and short
-  and long horizons, on one scale (notebook 03).
+  and long horizons, on one scale (notebook 1_1).
 
 The network outputs one value per horizon and quantile and is trained with the pinball loss; the
 0.5 quantile is the point forecast. Horizons count observations, not calendar days. Nothing is
@@ -50,6 +50,9 @@ class SequenceConfig:
     patience: int
     gradient_clip: float
     seed: int
+    # exogenous change columns added as window channels, and the label of that feature set
+    exogenous: tuple[str, ...] = ()
+    feature_set: str = "trm_only"
 
     def __post_init__(self) -> None:
         if self.architecture not in ARCHITECTURES:
@@ -69,6 +72,8 @@ class SequenceConfig:
         window: int,
         hidden_size: int,
         horizons: Sequence[int],
+        exogenous: Sequence[str] = (),
+        feature_set: str = "trm_only",
     ) -> SequenceConfig:
         """Build a config from the ``sequence`` section plus the grid values of one run."""
         return cls(
@@ -86,11 +91,19 @@ class SequenceConfig:
             patience=int(settings["patience"]),
             gradient_clip=float(settings["gradient_clip"]),
             seed=int(settings["seed"]),
+            exogenous=tuple(exogenous),
+            feature_set=feature_set,
         )
 
     @property
     def name(self) -> str:
-        return f"{self.architecture}_w{self.window}_h{self.hidden_size}"
+        base = f"{self.architecture}_w{self.window}_h{self.hidden_size}"
+        return base if self.feature_set == "trm_only" else f"{base}_{self.feature_set}"
+
+    @property
+    def channels(self) -> tuple[str, ...]:
+        """Window channels: the TRM channels, then the exogenous columns."""
+        return CHANNELS + self.exogenous
 
 
 def observation_features(levels: pd.Series, decay: float, warmup: int) -> pd.DataFrame:
@@ -117,24 +130,29 @@ def observation_features(levels: pd.Series, decay: float, warmup: int) -> pd.Dat
     return frame.reindex(values.index)
 
 
-def build_windows(features: pd.DataFrame, positions: Sequence[int], window: int) -> np.ndarray:
+def build_windows(
+    features: pd.DataFrame,
+    positions: Sequence[int],
+    window: int,
+    channels: Sequence[str] = CHANNELS,
+) -> np.ndarray:
     """Array (n, window, channels) of the rows ``position - window + 1 .. position``.
 
     A position whose window starts before the series or contains a missing value gets NaN; the
     caller drops it.
     """
-    channels = features[list(CHANNELS)].to_numpy(dtype=float)
-    output = np.full((len(positions), window, len(CHANNELS)), np.nan)
+    values = features[list(channels)].to_numpy(dtype=float)
+    output = np.full((len(positions), window, len(channels)), np.nan)
     for row, position in enumerate(positions):
         start = position - window + 1
         if start >= 0:
-            output[row] = channels[start : position + 1]
+            output[row] = values[start : position + 1]
     return output
 
 
 def weekday_one_hot(dates: pd.DatetimeIndex) -> np.ndarray:
     """One column per weekday (Monday = 0)."""
-    return np.eye(WEEKDAYS)[dates.dayofweek]
+    return np.eye(WEEKDAYS)[dates.day_of_week]
 
 
 def scaled_targets(
@@ -183,7 +201,7 @@ def _build_network(config: SequenceConfig, static_size: int):
     """The torch module for ``config.architecture``; output shape (batch, horizons, quantiles)."""
     from torch import nn
 
-    channels, hidden = len(CHANNELS), config.hidden_size
+    channels, hidden = len(config.channels), config.hidden_size
     outputs = len(config.horizons) * len(config.quantiles)
 
     def head(inputs: int) -> nn.Module:
@@ -294,7 +312,7 @@ def fit_sequence_model(
             loss.backward()
             torch.nn.utils.clip_grad_norm_(network.parameters(), config.gradient_clip)
             optimizer.step()
-            epoch_losses.append(float(loss) * len(batch))
+            epoch_losses.append(float(loss.detach()) * len(batch))
         network.eval()
         with torch.no_grad():
             stop_loss = float(pinball_loss_tensor(network(stop_x, stop_s), stop_y, quantiles))

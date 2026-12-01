@@ -219,3 +219,43 @@ def test_pinball_and_coverage_metrics():
         pinball_loss(actual, actual, 1.0)
     with pytest.raises(ValueError):
         interval_coverage(actual, actual + 1, actual)
+
+
+def test_evaluate_sequence_adds_exogenous_columns_as_window_channels():
+    result = _protocol_result()
+    stop_start = result.partitions["train"].index[350].date().isoformat()
+    rng = np.random.default_rng(SEED)
+    exogenous = pd.DataFrame(
+        {"d_driver": rng.normal(size=len(result.series))}, index=result.series.index
+    )
+    config = _config("gru", exogenous=("d_driver",), feature_set="probe")
+    predictions, _, fitted = evaluate_sequence(result, config, stop_start, exogenous=exogenous)
+    assert config.name == "gru_w10_h8_probe"
+    assert config.channels[-1] == "d_driver"
+    assert fitted["validation"].channel_mean.shape == (4,)
+    assert (predictions["status"] == "ok").all()
+    with pytest.raises(ValueError):
+        evaluate_sequence(
+            result, config, stop_start, exogenous=exogenous.rename(columns={"d_driver": "x"})
+        )
+
+
+def test_exogenous_values_after_an_origin_do_not_change_its_forecast():
+    result = _protocol_result()
+    stop_start = result.partitions["train"].index[350].date().isoformat()
+    rng = np.random.default_rng(SEED)
+    exogenous = pd.DataFrame(
+        {"d_driver": rng.normal(size=len(result.series))}, index=result.series.index
+    )
+    origin = result.partitions["validation"].index[20]
+    shocked = exogenous.copy()
+    shocked.loc[shocked.index > origin, "d_driver"] += 50.0
+    config = _config("mlp", exogenous=("d_driver",), feature_set="probe")
+    baseline, _, _ = evaluate_sequence(result, config, stop_start, exogenous=exogenous)
+    other, _, _ = evaluate_sequence(result, config, stop_start, exogenous=shocked)
+    before = pd.to_datetime(baseline["forecast_origin"]) <= origin
+    assert before.any() and (~before).any()
+    pd.testing.assert_series_equal(
+        baseline.loc[before, "prediction"], other.loc[before, "prediction"]
+    )
+    assert not baseline.loc[~before, "prediction"].equals(other.loc[~before, "prediction"])
