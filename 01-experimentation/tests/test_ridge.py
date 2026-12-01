@@ -1,10 +1,10 @@
 import numpy as np
 import pandas as pd
 
-from trm_forecast.business.evaluation import evaluate_business_value
-from trm_forecast.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
-from trm_forecast.evaluation.ridge import evaluate_ridge
-from trm_forecast.models.ridge import RidgeRegressor
+from utils.business.evaluation import evaluate_business_value
+from utils.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
+from utils.evaluation.ridge import evaluate_ridge
+from utils.models.ridge import RidgeRegressor
 
 
 def _protocol_result():

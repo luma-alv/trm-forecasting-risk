@@ -2,10 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from trm_forecast.evaluation.arima import evaluate_arima
-from trm_forecast.evaluation.persistence import evaluate_persistence
-from trm_forecast.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
-from trm_forecast.models.arima import ARIMAForecast, stationarity_diagnostics
+from utils.evaluation.arima import evaluate_arima
+from utils.evaluation.persistence import evaluate_persistence
+from utils.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
+from utils.models.arima import ARIMAForecast, stationarity_diagnostics
 
 
 def _protocol_result():

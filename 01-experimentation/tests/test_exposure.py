@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from trm_forecast.business.exposure import exposure_value, scenario_pnl, value_at_risk
+from utils.business.exposure import exposure_value, scenario_pnl, value_at_risk
 
 
 def test_exposure_and_scenario_pnl():

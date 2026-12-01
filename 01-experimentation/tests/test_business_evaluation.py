@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from trm_forecast.business.evaluation import evaluate_business_value, validate_forecast_grid
+from utils.business.evaluation import evaluate_business_value, validate_forecast_grid
 
 
 def forecasts(predictions, actuals=None, model="demo"):

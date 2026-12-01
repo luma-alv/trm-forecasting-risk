@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from trm_forecast.features.build_features import build_features
+from utils.features.build_features import build_features
 
 
 def test_lags_and_rolling_statistics_use_only_past_observations():

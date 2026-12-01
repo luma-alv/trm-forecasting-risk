@@ -3,7 +3,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from trm_forecast.data.ingestion import (
+from utils.data.ingestion import (
     EmptyResponseError,
     IngestionError,
     IngestionHTTPError,

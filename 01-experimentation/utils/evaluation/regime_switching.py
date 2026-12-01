@@ -4,8 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from trm_forecast.models.garch import log_returns
-from trm_forecast.models.regime_switching import MarkovSwitchingVolatility
+from utils.models.garch import log_returns
+from utils.models.regime_switching import MarkovSwitchingVolatility
 
 from .garch import qlike
 from .persistence import evaluation_targets

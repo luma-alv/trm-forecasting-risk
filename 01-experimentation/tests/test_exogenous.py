@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from trm_forecast.features.exogenous import (
+from utils.features.exogenous import (
     align_asof,
     align_fred,
     change_features,

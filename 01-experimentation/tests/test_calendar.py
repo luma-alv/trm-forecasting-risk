@@ -3,7 +3,7 @@ import pytest
 
 pytest.importorskip("holidays")
 
-from trm_forecast.data.calendar import colombian_business_days, colombian_holidays
+from utils.data.calendar import colombian_business_days, colombian_holidays
 
 
 def test_emiliani_holidays_are_excluded_from_business_days():

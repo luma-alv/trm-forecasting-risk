@@ -4,14 +4,14 @@ import pytest
 
 pytest.importorskip("arch")
 
-from trm_forecast.evaluation.garch import (
+from utils.evaluation.garch import (
     block_bootstrap_coverage,
     evaluate_garch,
     evaluate_variance_benchmark,
     qlike,
 )
-from trm_forecast.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
-from trm_forecast.models.garch import GARCHVolatility, log_returns
+from utils.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
+from utils.models.garch import GARCHVolatility, log_returns
 
 
 def test_log_returns_are_scaled_and_validate_levels():

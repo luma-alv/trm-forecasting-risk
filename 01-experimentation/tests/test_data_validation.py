@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from trm_forecast.data.validation import DataValidationError, DuplicateDateError, validate_trm
+from utils.data.validation import DataValidationError, DuplicateDateError, validate_trm
 
 
 def test_normalizes_valid_data_to_canonical_schema():

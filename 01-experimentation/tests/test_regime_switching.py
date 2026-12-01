@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from trm_forecast.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
-from trm_forecast.evaluation.regime_switching import evaluate_regime_switching
-from trm_forecast.models.regime_switching import MarkovSwitchingVolatility
+from utils.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
+from utils.evaluation.regime_switching import evaluate_regime_switching
+from utils.models.regime_switching import MarkovSwitchingVolatility
 
 
 def _result(series):

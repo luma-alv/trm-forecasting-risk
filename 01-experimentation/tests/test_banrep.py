@@ -1,14 +1,14 @@
 import pandas as pd
 import pytest
 
-from trm_forecast.data.banrep import (
+from utils.data.banrep import (
     compare_trm_sources,
     load_banrep_tes,
     load_banrep_trm,
     tes_column_name,
     trm_on_dates,
 )
-from trm_forecast.data.validation import DataValidationError, DuplicateDateError
+from utils.data.validation import DataValidationError, DuplicateDateError
 
 TRM_HEADER = '"Periodo(MMM DD, AAAA)","Tasa Representativa del Mercado (TRM)"'
 TES_HEADER = (

@@ -13,7 +13,7 @@ Two exports are supported:
   and UVR (inflation-indexed) curves at 1, 5 and 10 years. UVR columns have
   gaps; they are kept as NaN and never filled here.
 
-Validation is strict, like ``trm_forecast.data.validation``: bad dates,
+Validation is strict, like ``utils.data.validation``: bad dates,
 duplicate dates, unknown columns or non-numeric cells raise errors. Nothing is
 imputed, deduplicated or removed.
 """
@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from trm_forecast.data.validation import DataValidationError, DuplicateDateError
+from utils.data.validation import DataValidationError, DuplicateDateError
 
 DATE_HEADER_PREFIX = "periodo"
 DATE_FORMAT = "%Y/%m/%d"

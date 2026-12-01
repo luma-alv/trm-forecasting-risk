@@ -517,7 +517,7 @@ def main(argv: list[str] | None = None) -> None:
     """Download the configured series, or with ``--lags`` their ALFRED first releases."""
     import argparse
 
-    from trm_forecast.paths import load_config, project_root
+    from utils.paths import load_config, project_root
 
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--lags", action="store_true", help="download first-release dates")

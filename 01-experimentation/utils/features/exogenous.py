@@ -225,7 +225,7 @@ def align_fred(
     is used from its first release + ``use_delay_days`` when ALFRED tracks it,
     otherwise from its date + the weekday fallback lag.
     """
-    from trm_forecast.data.fred import fred_wide, release_available_from
+    from utils.data.fred import fred_wide, release_available_from
 
     wide = fred_wide(series)
     features = change_features(wide, settings["log_return_series"], settings["diff_series"])

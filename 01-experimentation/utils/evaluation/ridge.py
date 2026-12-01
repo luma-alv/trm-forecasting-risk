@@ -4,8 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from trm_forecast.features.build_features import build_features
-from trm_forecast.models.ridge import RidgeRegressor
+from utils.features.build_features import build_features
+from utils.models.ridge import RidgeRegressor
 
 from .metrics import mae, rmse
 from .persistence import evaluation_targets

@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
-from trm_forecast.evaluation.backtesting import backtest
-from trm_forecast.models.baseline import NaiveForecast
+from utils.evaluation.backtesting import backtest
+from utils.models.baseline import NaiveForecast
 
 
 def test_backtest_returns_metrics_and_predictions():

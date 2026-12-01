@@ -2,8 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from trm_forecast.evaluation.persistence import evaluate_persistence
-from trm_forecast.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
+from utils.evaluation.persistence import evaluate_persistence
+from utils.evaluation.protocol import PartitionSpec, TemporalEvaluationProtocol
 
 
 def synthetic_series(periods=30):

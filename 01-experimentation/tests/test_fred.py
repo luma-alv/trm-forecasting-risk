@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from trm_forecast.data.fred import (
+from utils.data.fred import (
     API_KEY_VARIABLE,
     FREDSourceConfig,
     download_fred_series,
@@ -26,8 +26,8 @@ from trm_forecast.data.fred import (
     save_fred_download,
     summarize_publication_lags,
 )
-from trm_forecast.data.ingestion import EmptyResponseError, IngestionError, IngestionHTTPError
-from trm_forecast.data.validation import DataValidationError, DuplicateDateError
+from utils.data.ingestion import EmptyResponseError, IngestionError, IngestionHTTPError
+from utils.data.validation import DataValidationError, DuplicateDateError
 
 KEY = "abcdef0123456789abcdef0123456789"
 CONFIG = FREDSourceConfig(endpoint="https://example.test/fred/series/observations")

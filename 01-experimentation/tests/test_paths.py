@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from trm_forecast.paths import load_config, project_root
+from utils.paths import load_config, project_root
 
 
 def _make_repo(tmp_path):

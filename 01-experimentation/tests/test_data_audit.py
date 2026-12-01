@@ -1,6 +1,6 @@
 import pandas as pd
 
-from trm_forecast.data.audit import audit_trm
+from utils.data.audit import audit_trm
 
 
 def test_audit_reports_count_and_date_range():

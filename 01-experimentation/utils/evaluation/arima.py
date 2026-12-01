@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from trm_forecast.models.arima import ARIMAForecast
+from utils.models.arima import ARIMAForecast
 
 from .metrics import mae, rmse
 from .persistence import evaluation_targets

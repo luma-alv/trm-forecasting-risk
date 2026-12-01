@@ -6,7 +6,7 @@ from statistics import NormalDist
 import numpy as np
 import pandas as pd
 
-from trm_forecast.models.garch import GARCHVolatility, log_returns
+from utils.models.garch import GARCHVolatility, log_returns
 
 from .persistence import evaluation_targets
 from .protocol import ProtocolResult
