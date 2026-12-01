@@ -10,7 +10,7 @@ def main():
     from trm_forecast.data.ingestion import load_trm
     from trm_forecast.models.baseline import forecast_last
     st.title("TRM Forecasting & Risk")
-    path = st.text_input("TRM CSV path", "data/raw/trm.csv")
+    path = st.text_input("TRM CSV path", "00-data/raw/trm.csv")
     horizon = st.slider("Forecast horizon", 1, 10, 5)
     if Path(path).exists():
         data = load_trm(path)

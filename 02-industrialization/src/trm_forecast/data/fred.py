@@ -517,30 +517,31 @@ def main(argv: list[str] | None = None) -> None:
     """Download the configured series, or with ``--lags`` their ALFRED first releases."""
     import argparse
 
-    import yaml
+    from trm_forecast.paths import load_config, project_root
 
     parser = argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument("--lags", action="store_true", help="download first-release dates")
     args = parser.parse_args(argv)
-    with open("configs/base.yaml", encoding="utf-8") as handle:
-        settings = yaml.safe_load(handle)["fred"]
+    root = project_root()
+    settings = load_config(root)["fred"]
+    raw_dir = root / settings["raw_dir"]
+    key = load_fred_api_key(root / ".env")
     if args.lags:
-        key = load_fred_api_key()
         first_releases = {}
         for series_id in settings["series"]:
             first = first_release_dates(series_id, key, settings["start_date"])
-            save_first_releases(first, settings["raw_dir"])
+            save_first_releases(first, raw_dir)
             first_releases[series_id] = first
         table = summarize_publication_lags(
             first_releases, settings["lag_quantile"], settings["use_delay_days"]
         )
-        table.to_csv(Path(settings["raw_dir"]) / "publication_lags.csv")
+        table.to_csv(raw_dir / "publication_lags.csv")
         print(table.to_string())
         print("\nfallback_min_lag_days for configs/base.yaml (Mon..Sun):")
         for series_id, row in table[list(WEEKDAYS)].astype(int).iterrows():
             print(f"    {series_id}: {row.tolist()}")
         return
-    paths = download_all(settings["series"], settings["raw_dir"], settings["start_date"])
+    paths = download_all(settings["series"], raw_dir, settings["start_date"], api_key=key)
     for series_id, path in paths.items():
         frame = load_fred_series(path)
         print(

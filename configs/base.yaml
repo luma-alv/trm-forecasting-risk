@@ -58,19 +58,19 @@ business:
   base_currency: COP
 banrep:
   # SUAMECA exports copied from the team's datasets folder (ignored by Git).
-  trm_daily_path: data/raw/banrep/trm_daily.csv
-  tes_path: data/raw/banrep/tes_zero_coupon.csv
-  features_path: data/processed/banrep_tes_features.csv
+  trm_daily_path: 00-data/raw/banrep/trm_daily.csv
+  tes_path: 00-data/raw/banrep/tes_zero_coupon.csv
+  features_path: 00-data/processed/banrep_tes_features.csv
   # A TES rate observed on day d is used from d + min_lag_days onwards.
   min_lag_days: 1
   max_age_days: 7
 fred:
   # Raw downloads (CSV + JSON metadata per series, ignored by Git). The API key
   # comes from FRED_API_KEY in the environment or .env, never from this file.
-  raw_dir: data/raw/fred
+  raw_dir: 00-data/raw/fred
   start_date: "2007-01-01"
   series: [DFF, DGS3MO, DGS2, DGS10, T10YIE, DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS]
-  features_path: data/processed/fred_features.csv
+  features_path: 00-data/processed/fred_features.csv
   # Availability. A value first seen in ALFRED on vintage date R is used from
   # R + use_delay_days (the decision is taken in the morning; FRED updates
   # during the day). First releases are stored by `python -m
@@ -80,7 +80,7 @@ fred:
   # observation weekday (Mon..Sun), the lag_quantile of first-release lags
   # plus use_delay_days.
   lag_quantile: 0.99
-  # Measured on 2026-11-09 (data/raw/fred/publication_lags.csv); rerun --lags
+  # Measured on 2026-11-09 (00-data/raw/fred/publication_lags.csv); rerun --lags
   # and update after re-downloading.
   fallback_min_lag_days:
     DFF: [4, 4, 6, 6, 6, 6, 5]

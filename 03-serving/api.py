@@ -9,7 +9,7 @@ except ImportError:  # pragma: no cover
     FastAPI = None
 
 
-def create_app(data_path="data/raw/trm.csv"):
+def create_app(data_path="00-data/raw/trm.csv"):
     if FastAPI is None:
         raise ImportError("install the 'app' extra to use the API")
     app = FastAPI(title="TRM Forecast API", version="0.1.0")
