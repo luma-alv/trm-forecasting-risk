@@ -10,8 +10,7 @@ requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "pandas>=2.0", "PyYAML>=6.0", "holidays>=0.40"]
 
 [project.optional-dependencies]
-models = ["statsmodels>=0.14", "arch>=6.0", "tensorflow>=2.13"]
-app = ["fastapi>=0.100", "uvicorn>=0.23", "streamlit>=1.25"]
+models = ["statsmodels>=0.14", "arch>=6.0", "torch>=2.4"]
 dev = ["pytest>=7.0", "ruff>=0.4"]
 
 [tool.setuptools.packages.find]
@@ -20,6 +19,3 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-
-[tool.ruff]
-line-length = 100

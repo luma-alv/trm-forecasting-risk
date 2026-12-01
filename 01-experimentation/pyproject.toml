@@ -1,0 +1,17 @@
+[project]
+name = "trm-experimentation"
+version = "0.1.0"
+description = "Notebooks: data audit, statistical properties, baselines and deep-learning experiments."
+requires-python = ">=3.10"
+# The package lives in 02-industrialization and is installed in editable mode (adapted from
+# Labsoft, which keeps an identical copy of utils/ here).
+dependencies = [
+    "trm-forecasting-risk[models]",
+    "jupyter>=1.0",
+    "nbconvert>=7.0",
+    "matplotlib>=3.7",
+    "mlflow>=2.10",
+]
+
+[tool.uv.sources]
+trm-forecasting-risk = { workspace = true }

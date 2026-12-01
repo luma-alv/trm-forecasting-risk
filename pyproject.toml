@@ -1,0 +1,12 @@
+# uv workspace: one lock file and one .venv for every zone (adapted from Labsoft, where each
+# zone has its own lock). Install everything with `uv sync --all-packages --all-extras`.
+[tool.uv.workspace]
+members = ["01-experimentation", "02-industrialization", "03-serving", "04-application"]
+
+# Ruff reads the closest config with a [tool.ruff] table, so this one covers every zone.
+[tool.ruff]
+line-length = 100
+# Same floor as requires-python in the zone projects (the workspace root has no [project]).
+target-version = "py310"
+# Where trm_forecast lives, so import sorting treats it as first-party.
+src = ["02-industrialization/src"]

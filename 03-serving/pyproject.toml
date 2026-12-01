@@ -1,0 +1,9 @@
+[project]
+name = "trm-serving"
+version = "0.1.0"
+description = "HTTP API (FastAPI) over the trm_forecast package."
+requires-python = ">=3.10"
+dependencies = ["trm-forecasting-risk", "fastapi>=0.100", "uvicorn>=0.23"]
+
+[tool.uv.sources]
+trm-forecasting-risk = { workspace = true }
