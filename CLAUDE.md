@@ -131,7 +131,7 @@ comandos de Git que no cambian estado. Su primera fuente es este archivo.
 |---|---|
 | Python ≥ 3.10, `uv sync --all-packages --all-extras` (desde la raíz) | Instalación. **(adaptado)** Un workspace de uv con un solo `uv.lock` y un solo `.venv` en la raíz para las zonas 01–04 (Labsoft tiene un lock por zona). Verificar con `uv lock --check` (decisión del 2026-12-01) |
 | `ruff` | Linting y formato. `line-length = 100` en el `pyproject.toml` de la raíz; `uv run ruff check .` desde la raíz |
-| `pytest` | Pruebas. `cd 02-industrialization && uv run pytest` (`pythonpath = ["src"]`, `testpaths = ["tests"]`) |
+| `pytest` | Pruebas por zona: `cd 01-experimentation && uv run pytest` (sandbox, `utils`), `cd 02-industrialization && uv run pytest` (producción) y `cd 03-serving && uv run pytest` (API) |
 | `jupyter nbconvert --execute` | Ejecución de notebooks: `uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/<nb>` |
 | PyTorch + MLflow | Redes profundas en `01-experimentation` (decisión del 2026-12-01: PyTorch reemplaza a TensorFlow, como en el curso si7011) |
 | Fuentes de datos | API FRED/ALFRED (`FRED_API_KEY` en `.env`), datos.gov.co Socrata (`ceyp-9c7c`), exportaciones manuales de SUAMECA |
@@ -141,7 +141,7 @@ comandos de Git que no cambian estado. Su primera fuente es este archivo.
 
 ## 3. Guía de estilo de código
 
-### 3.1 Python (`02-industrialization/src/trm_forecast/`, `03-serving/`, `04-application/`)
+
 
 - **Encabezado:** `from __future__ import annotations` y type hints en las firmas públicas.
 - **Formato:** comillas dobles, líneas de hasta 100 caracteres, salida de `ruff format`.
@@ -171,7 +171,7 @@ comandos de Git que no cambian estado. Su primera fuente es este archivo.
 - **Logging:** como en Labsoft, sin `logging` ni `print` en el código de librería. `print` solo se
   permite en los puntos de entrada CLI (`python -m trm_forecast.data.fred ...`). Las funciones
   devuelven reportes (dataclasses o DataFrames) en vez de imprimir.
-- **Rutas:** usa `pathlib`, construidas desde la raíz del proyecto (`trm_forecast.paths.project_root()`,
+- **Rutas:** usa `pathlib`, construidas desde la raíz del proyecto (`paths.project_root()` en `utils` y en `trm_forecast`,
   que busca `configs/base.yaml` hacia arriba) y la configuración (`load_config()`). Las rutas de
   `configs/base.yaml` son relativas a la raíz. Nunca rutas absolutas ni relativas al directorio de trabajo.
 - **Dependencias pesadas:** `statsmodels`, `arch` y `torch` van en el extra `models` y se
@@ -179,7 +179,7 @@ comandos de Git que no cambian estado. Su primera fuente es este archivo.
 - **Idioma:** código, identificadores, docstrings y notebooks en inglés. `README.md` y los documentos
   para el equipo en español.
 
-### 3.2 Pruebas (`02-industrialization/tests/`)
+
 
 **(adaptado, diferencia deliberada)** Labsoft no tiene pruebas automáticas por regla de proyecto
 (`rules/python.md`: "No automated tests (project rule)"; `AGENTS.md`, "Scope"). **Aquí sí son
@@ -188,8 +188,10 @@ obligatorias**: la fuga temporal no se ve a ojo y un error en una métrica cambi
   archivo propio: `evaluation/metrics.py` (sin ninguna prueba, y lo importan `arima.py`,
   `backtesting.py`, `persistence.py` y `ridge.py` de `evaluation/`: es el hueco más importante),
   `evaluation/persistence.py` y `models/baseline.py` (solo probados de forma indirecta desde
-  `test_arima.py`, `test_temporal_protocol.py` y `test_backtesting.py`), `pipeline/daily_run.py` y
-  `models/lstm.py` (esqueleto). `[PENDIENTE: escribir esas pruebas]`.
+  `test_arima.py`, `test_temporal_protocol.py` y `test_backtesting.py`) y `pipeline/daily_run.py`.
+  De `metrics.py` solo `pinball_loss` e `interval_coverage` tienen prueba (en `test_sequence.py`).
+  `models/lstm.py` (esqueleto de Keras con fuga) se reemplazó por `models/sequence.py` el
+  2026-12-01. `[PENDIENTE: escribir esas pruebas]`.
 - Las pruebas no dependen de la red: las respuestas HTTP se inyectan, como en `tests/test_ingestion.py`
   y `tests/test_fred.py`.
 - Toda función que construya features, alinee datos o produzca pronósticos lleva una **prueba de
@@ -204,12 +206,12 @@ es nuevo. N4, N5, N11, N12 y N14 de Labsoft dependen de sus zonas y del espejo e
 
 | Id | Regla |
 |---|---|
-| N1 | Nombre `NN_<tema>.ipynb`, numerado por orden de ejecución (`01_data_audit` … `11_fred_exogenous`). Renombrar requiere aprobación |
-| N2 | Celda 0 (markdown): título, las preguntas que responde y una tabla `\| Artifact \| Path \|` con entradas y salidas. Hoy ningún notebook 01–11 tiene la tabla y `03_statistical_diagnostics` está vacío (revisado el 2026-11-24) `[PENDIENTE]` |
+| N1 | Nombre `1_N_<entrada>_<acción>.ipynb` como en Labsoft, uno por etapa: `1_1_raw_data_profiling`, `1_2_raw_data_processing`, `1_3_dataset_statistical_models`, `1_4_dataset_deep_learning`, `1_5_predictions_comparison` (decisión del 2026-12-01). Renombrar o agregar etapas requiere aprobación |
+| N2 | Celda 0 (markdown): título, las preguntas que responde y una tabla `\| Artifact \| Path \|` con entradas y salidas. Hoy solo `03_statistical_diagnostics` tiene la tabla; 01, 02 y 04–11 no (revisado el 2026-12-01) `[PENDIENTE]` |
 | N3 | Celda 1: única celda de configuración. Imports y luego `project_root` (el primer padre con `configs/base.yaml`), `config = yaml.safe_load(configs/base.yaml)`, semillas y umbrales. No se agregan imports ni rutas después |
 | N4 | Los datos se leen de `00-data/` con rutas tomadas de la configuración. Nada absoluto |
 | N5 | Solo se escribe lo que declara la celda 0, y siempre en `00-data/processed/` o `01-experimentation/reports/` |
-| N6 | Una función usada por dos notebooks, o por el pipeline, va en `02-industrialization/src/trm_forecast/`. En los notebooks no se define lógica reutilizable (`def`) |
+| N6 | Una función usada por dos notebooks, o por el pipeline, va en `01-experimentation/utils/` (con su prueba); a 02 solo llega al promover el modelo. En los notebooks no se define lógica reutilizable (`def`) |
 | N7 | Una celda `## N. Title` por paso, que explique el método y la decisión antes del código. Cierra con una sección `## Limitations` |
 | N8 | Celdas de código de ~90 líneas como máximo |
 | N9 | Inglés en markdown, identificadores y columnas |
@@ -239,22 +241,23 @@ trm-forecasting-risk/
 │   ├── interim/              # normalizados (trm_normalized.csv)
 │   ├── processed/            # features alineadas por origen (banrep_tes_features.csv, fred_features.csv)
 │   └── models/               # modelos entrenados para servir
-├── 01-experimentation/       # pyproject.toml (instala 02 en modo editable + jupyter, torch, mlflow)
-│   ├── notebooks/            # NN_<tema>.ipynb (sección 3.3)
+├── 01-experimentation/       # SANDBOX: no importa nada de 02 (paquete `utils`, su pyproject)
+│   ├── utils/                # data, features, models, evaluation, business, paths (todo lo que se prueba)
+│   ├── tests/                # pruebas de utils, sin red
+│   ├── notebooks/            # 1_1 … 1_5 (sección 3.3)
 │   ├── reports/              # reportes versionados de los experimentos
 │   └── mlruns/               # seguimiento de MLflow (IGNORADO)
-├── 02-industrialization/     # pyproject.toml del paquete (extras: models, dev) y de pytest
+├── 02-industrialization/     # PRODUCCIÓN: no importa nada de 01 (paquete `trm_forecast`)
 │   ├── src/trm_forecast/
 │   │   ├── paths.py          # project_root() y load_config()
-│   │   ├── data/             # ingesta, lectores, validación, auditoría, calendario
-│   │   ├── features/         # features de la TRM y alineación de exógenas (as-of)
-│   │   ├── models/           # adaptadores de modelos
-│   │   ├── evaluation/       # protocolo temporal, evaluación por modelo, métricas
-│   │   ├── business/         # regla de decisión y valor económico
-│   │   └── pipeline/         # corrida diaria
-│   └── tests/                # una prueba por módulo, sin red
-├── 03-serving/               # API (FastAPI), aún con solo persistencia
-├── 04-application/           # dashboard (Streamlit)
+│   │   ├── data/             # ingesta, validación, lectores BanRep/FRED, calendario, target.py
+│   │   ├── features/         # alineación de exógenas al origen (as-of)
+│   │   ├── models/           # baseline; aquí llega el modelo promovido desde 01
+│   │   ├── predict.py        # forecast(): la única interfaz que usa 03
+│   │   └── pipeline/         # corrida diaria (escribe el pronóstico)
+│   └── tests/
+├── 03-serving/               # API (FastAPI); solo importa trm_forecast.predict
+├── 04-application/           # dashboard (Streamlit); habla con 03 por HTTP, no importa paquetes
 ├── 05-deployment/            # despliegue AWS (hoy solo README)
 └── docs/
     ├── technical-notes.md    # resultados y supuestos por experimento
@@ -265,10 +268,20 @@ trm-forecasting-risk/
 `experiment_inventory.md`, `master_results.md` y CSV vecinos, que no están en el repo (posiblemente
 los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora todo `*.csv`.
 
+**Zonas independientes (decisión de Santiago, 2026-12-01)**
+- 01 es un sandbox: allí se prueba todo con su propio paquete `utils`. Nunca importa `trm_forecast`.
+- 02 es producción: solo lo que necesita el pronóstico diario (ingesta, target, features al origen,
+  el modelo promovido y `predict.forecast`). Nunca importa `utils`.
+- Promoción en una sola dirección, 01 → 02: cuando el notebook 1_5 elige un modelo, su código se
+  copia a 02 con sus pruebas. Las copias pueden divergir; 02 no se sincroniza con 01 (a diferencia
+  de Labsoft, donde `utils/` de 01 y 02 son idénticos).
+- 03 solo importa `trm_forecast.predict`; nada de entrenamiento ni evaluación. 04 solo habla con 03
+  por HTTP (`TRM_API_URL`).
+- Verificación: `grep -r "from utils" 02-industrialization 03-serving` y
+  `grep -r trm_forecast 01-experimentation` deben salir vacíos.
+
 **(adaptado) Diferencias con Labsoft**
-- 01 no tiene copia de `utils/`: los notebooks importan `trm_forecast` desde 02, instalado en modo
-  editable por el workspace. Así hay una sola fuente de código.
-- No hay un paso `2_N_<notebook>.py` por notebook; 02 es la librería, `pipeline/` es la corrida diaria.
+- No hay un paso `2_N_<notebook>.py` por notebook; 02 tiene solo el pipeline del modelo promovido.
 - `configs/`, `docs/` y `.claude/` viven en la raíz porque los usan todas las zonas.
 - Un solo `uv.lock` para el workspace, no uno por zona.
 
@@ -277,7 +290,7 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
   en parte: `00-data/` no se versiona y FRED exige `FRED_API_KEY`, así que un clon nuevo corre `ruff`
   y `pytest`, pero no los notebooks, hasta descargar o copiar los datos.
 - Exploración y código reutilizable separados: los notebooks orquestan y muestran; la lógica vive en
-  `02-industrialization/src/`.
+  `01-experimentation/utils/` (y la del modelo promovido, en `02-industrialization/src/`).
 - Un cambio de ruta, comando o salida actualiza el README que corresponda en el mismo PR.
 - Nada de legado: no se guardan archivos solo por historia.
 
@@ -286,15 +299,14 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 - `02-industrialization/src/trm_forecasting_risk.egg-info/` es un artefacto; ya está ignorado (`*.egg-info/`).
 - `docs/context-for-claude-code.md` queda reemplazado por este archivo y puede borrarse.
 - `00-data/raw/banrep/tes_zero_coupon.csv` hay que volver a exportarlo de SUAMECA.
-- `01-experimentation/notebooks/03_statistical_diagnostics.ipynb` está vacío;
-  `05-deployment/README.md` es un placeholder.
+- `05-deployment/README.md` es un placeholder.
 
 ---
 
 ## 5. Reglas de trabajo para agentes
 
 **Lo que puedes modificar sin preguntar**
-- `02-industrialization/src/`, `02-industrialization/tests/` y `01-experimentation/notebooks/`
+- `01-experimentation/` (utils, tests, notebooks) y `02-industrialization/` (src, tests)
   dentro de la tarea pedida.
 - `docs/technical-notes.md` y `README.md` cuando el cambio lo exige.
 
@@ -341,11 +353,11 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
   (`labsoft-gait/AGENTS.md`, "Git workflow"). Sin comando `/story`: no existe.
 
 **Decisiones abiertas** (confirmar antes de entrenar los modelos finales; también en la sección 6)
-1. Variable objetivo `[DECISIÓN ABIERTA: TRM vigente por día hábil colombiano (SUAMECA) | una fila
-   por certificación (ceyp-9c7c)]`. El código ya asume la segunda en la evaluación: la fuente de
-   `configs/base.yaml → data.source` es `ceyp-9c7c` y los horizontes cuentan "subsequent TRM
-   observations" (`docs/technical-notes.md`, "Temporal evaluation"), mientras que las exógenas de
-   BanRep se alinean por día hábil colombiano.
+1. Variable objetivo: **resuelta el 2026-12-01 (Santiago)**. Todos los modelos usan la TRM vigente
+   por día hábil colombiano (SUAMECA, `data/target.business_day_trm`, `data.target` en la
+   configuración), el mismo calendario al que se alinean las exógenas. Los días cuya TRM repite la
+   del día hábil anterior se marcan `known_value`. Los resultados anteriores con `ceyp-9c7c`
+   (persistencia, validación, MAE 67,448) dejan de ser la referencia.
 2. Hora de la decisión `[DECISIÓN ABIERTA: mañana de D con lo publicado hasta D−1 | otra]`. La
    configuración ya asume la primera: `fred.use_delay_days: 1` ("the decision is taken in the
    morning") y `banrep.min_lag_days: 1`.
@@ -364,8 +376,7 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 
 **Decisiones abiertas que cambian esta sección** (detalle y evidencia en la sección 5; no se
 resuelven sin preguntar)
-- Objetivo `[DECISIÓN ABIERTA: TRM por día hábil colombiano (SUAMECA) | una fila por certificación
-  (ceyp-9c7c)]`.
+- Objetivo: resuelto (TRM SUAMECA por día hábil colombiano, 2026-12-01).
 - Hora de la decisión `[DECISIÓN ABIERTA: mañana de D con lo publicado hasta D−1 | otra]`.
 - "Día 1" `[DECISIÓN ABIERTA: hoy (D) | siguiente día hábil]`; el código hoy usa `horizon == 1`.
 - Spread `[DECISIÓN ABIERTA: valor en COP/USD]`.
@@ -385,9 +396,8 @@ resuelven sin preguntar)
 - Validación de origen móvil (`evaluation/protocol.py`): en cada origen el modelo solo ve
   observaciones disponibles hasta ese origen. Se reajusta cada `refit_frequency` orígenes y el
   estado se actualiza entre reajustes.
-- Los horizontes h = 1…10 se cuentan como observaciones siguientes o como días hábiles colombianos
-  `[DECISIÓN ABIERTA: depende del objetivo; hoy el código cuenta observaciones de ceyp-9c7c]`,
-  nunca como días calendario.
+- Los horizontes h = 1…10 se cuentan como días hábiles colombianos siguientes al origen (las
+  observaciones de la serie objetivo), nunca como días calendario.
 
 **Disponibilidad de datos (sin fuga)**
 - Toda exógena se alinea con `features/exogenous.align_asof`: un valor observado en *d* se usa

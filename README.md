@@ -41,6 +41,7 @@ Tres reglas guían todo el trabajo:
 | Tema | Estado |
 |---|---|
 | TRM: descarga, validación y auditoría | Hecho |
+| Propiedades estadísticas: estacionariedad, autocorrelación, heterocedasticidad, colas, GARCH | Hecho (notebook 03) |
 | Caminata aleatoria, ARIMA, GARCH, cambio de régimen, Ridge | Hecho (ver notas técnicas) |
 | Evaluación económica (ahorro frente al primer día) | Hecho |
 | Tasas TES de BanRep como variables | Hecho (notebook 10) |

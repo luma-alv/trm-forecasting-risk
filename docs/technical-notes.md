@@ -358,3 +358,40 @@ fall to 0.04 or less. Release-based forward correlations at horizons 1, 5 and
 10 are at most about 0.05 in absolute value. These are descriptive
 statistics, not feature selection. The broad dollar index was introduced
 around 2019 and backfilled, so its earlier values are a reconstruction.
+
+## Statistical properties of the returns (notebook 03)
+
+`01-experimentation/notebooks/03_statistical_diagnostics.ipynb` describes the
+train partition (2008–2022, 3,559 log returns between `ceyp-9c7c`
+certifications) with the tests in
+`02-industrialization/src/trm_forecast/evaluation/diagnostics.py`; parameters
+live under `diagnostics` in `configs/base.yaml`. It is descriptive only: nothing
+is selected from it.
+
+- The level has a unit root (ADF p = 0.99, KPSS rejects); log returns are
+  stationary.
+- Returns have lag-1 autocorrelation 0.175 (Ljung–Box p ≈ 1e-24), consistent
+  with the TRM being an average of the day's trades (time averaging of a random
+  walk). An AR(1) mean lowers the GARCH BIC by about 120, yet it explains at
+  most about 3 % of the one-step return variance.
+- Volatility clusters strongly and for long: ARCH-LM p ≈ 1e-115, the
+  squared-return autocorrelation is 0.24 at lag 1 and still 0.045 at lag 60,
+  GARCH(1,1) α + β = 0.997, and EWMA (λ = 0.94) volatility correlates 0.965
+  with GARCH. Yearly annualized volatility ranges from 6 % (2013) to 21 %
+  (2008).
+- Tails are heavy (excess kurtosis 4.5, skewness +0.17); Student t
+  innovations with ν ≈ 10 give the lowest BIC, and the skewed t adds nothing.
+  All GARCH variants converge and are fitted on the same 3,558 returns.
+  The fitted model leaves no ARCH in the standardized residuals, and the
+  in-sample 1 % and 99 % VaR bands are crossed 0.79 % and 1.04 % of the time.
+- `ceyp-9c7c` has no Monday rows (Saturday's certification covers the weekend
+  and Monday), Tuesday returns are larger, and only 2 returns are exactly zero.
+- FRED and TES levels are mostly non-stationary and their changes stationary.
+  Changes known at the origin correlate at most 0.064 in absolute value with
+  the next business-day TRM return.
+
+The notebook's section 11 lists what this implies for the deep-learning
+models: predict cumulative log returns, feed and scale by an EWMA volatility
+known at the origin (volatility memory outlasts any practical window), prefer
+MAE or pinball losses, add a calendar input, and keep the exogenous block as a
+single ablation.
