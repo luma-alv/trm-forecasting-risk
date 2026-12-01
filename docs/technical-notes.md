@@ -5,8 +5,8 @@ Forecast Colombia's Representative Market Exchange Rate (TRM, USD/COP) over a 1â
 ## Quick start
 
 ```bash
-pip install -e '.[dev]'
-pytest
+uv sync --all-packages --all-extras
+cd 02-industrialization && uv run pytest
 ```
 
 The ingestion module downloads the `ceyp-9c7c` TRM dataset without requiring
@@ -17,8 +17,8 @@ The source endpoint and field names are configured in `configs/base.yaml`. The d
 ## Temporal evaluation and persistence baseline
 
 The first forecasting experiment uses the reusable temporal protocol in
-`src/trm_forecast/evaluation/protocol.py` and the last-observation persistence
-baseline in `src/trm_forecast/evaluation/persistence.py`. Horizons count
+`02-industrialization/src/trm_forecast/evaluation/protocol.py` and the last-observation persistence
+baseline in `02-industrialization/src/trm_forecast/evaluation/persistence.py`. Horizons count
 subsequent TRM observations, not calendar days. The initial configurable split
 is:
 
@@ -36,7 +36,7 @@ section of `configs/base.yaml`.
 Run the persistence experiment with:
 
 ```bash
-./.venv/bin/python -m jupyter nbconvert --to notebook --execute notebooks/04_persistence_baseline.ipynb --output /tmp/trm_persistence_baseline.ipynb
+uv run jupyter nbconvert --to notebook --execute 01-experimentation/notebooks/04_persistence_baseline.ipynb --output /tmp/trm_persistence_baseline.ipynb
 ```
 
 The experiment reports partition counts and date ranges, predictions for each
@@ -48,7 +48,7 @@ of business value.
 
 ## Business-value evaluation
 
-`src/trm_forecast/business/evaluation.py` evaluates timing decisions from the
+`02-industrialization/src/trm_forecast/business/evaluation.py` evaluates timing decisions from the
 same origin/horizon forecast table. For each origin and model, the importer
 selects the horizon with the lowest predicted TRM and the exporter selects the
 horizon with the highest predicted TRM. Horizon 1 is the execution baseline.
@@ -82,7 +82,7 @@ sorting, making horizon 1 the decision for a flat forecast.
 
 Model or decision-rule choices must be made on validation data. The test
 partition is reserved for the final frozen comparison. The included
-`notebooks/08_business_value_evaluation.ipynb` compares persistence,
+`01-experimentation/notebooks/08_business_value_evaluation.ipynb` compares persistence,
 ARIMA(0,1,0), ARIMA(0,1,1), and ARIMA(0,1,0) with drift on equivalent
 level-forecast origins and horizons. For integrated models, the drift variant
 uses statsmodels `trend="t"`, which represents a constant in first
@@ -96,9 +96,9 @@ is unavailable or cannot be executed.
 
 ## TRM-derived Ridge feature experiment
 
-`src/trm_forecast/evaluation/ridge.py` evaluates direct horizon-specific Ridge
+`02-industrialization/src/trm_forecast/evaluation/ridge.py` evaluates direct horizon-specific Ridge
 regressions using the feature builder in
-`src/trm_forecast/features/build_features.py`. The feature set contains the
+`02-industrialization/src/trm_forecast/features/build_features.py`. The feature set contains the
 observed origin TRM level, lagged TRM levels, the log return through the
 origin, and rolling means/standard deviations computed from
 `trm.shift(1)`, plus day of week. Ridge standardization and coefficients are
@@ -106,7 +106,7 @@ fit on training rows only. Alpha is selected on validation; the selected alpha
 is then refit on train plus validation before the frozen test evaluation.
 
 The experiment is documented in
-`notebooks/09_exogenous_features_ridge.ipynb` and its executed HTML report.
+`01-experimentation/notebooks/09_exogenous_features_ridge.ipynb` and its executed HTML report.
 No external macroeconomic variables are included in the primary experiment:
 the repository has no historical external dataset with publication or
 availability timestamps, so joining US rates, dollar indices, Colombian policy
@@ -114,7 +114,7 @@ rates, or inflation by economic period would not be leakage-safe. Such data
 require vintage-aware sources before they can be added.
 
 The robustness audit is documented in
-`reports/10_ridge_economic_robustness.md`. It uses the frozen validation
+`01-experimentation/reports/10_ridge_economic_robustness.md`. It uses the frozen validation
 choice `alpha = 0.1` and common complete origin/horizon groups to report
 benefit percentiles, positive/zero/negative proportions, horizon-selection
 distributions, concentration of positive outcomes, quarterly stability,
@@ -123,7 +123,7 @@ descriptive; they do not establish economic superiority and exclude execution
 costs and other real-world frictions.
 
 The consolidated technical source of truth is in
-`reports/experiment_inventory.md` and `reports/master_results.md`, with
+`01-experimentation/reports/experiment_inventory.md` and `01-experimentation/reports/master_results.md`, with
 machine-readable level, volatility, and business-value tables in the adjacent
 CSV files. These tables were regenerated from the current evaluation modules;
 HTML exports are not treated as authoritative when their execution history is
@@ -131,8 +131,8 @@ uncertain.
 
 ## ARIMA experiment
 
-`src/trm_forecast/models/arima.py` provides a configurable statsmodels ARIMA
-wrapper and train-only ADF/KPSS diagnostics. `src/trm_forecast/evaluation/arima.py`
+`02-industrialization/src/trm_forecast/models/arima.py` provides a configurable statsmodels ARIMA
+wrapper and train-only ADF/KPSS diagnostics. `02-industrialization/src/trm_forecast/evaluation/arima.py`
 refits model parameters on the configured schedule using observations available
 up to each origin, and updates the fitted state from current-origin history
 between refits. Failed fits remain in the prediction output and are counted
@@ -143,8 +143,8 @@ origin/target grid.
 Install the optional statistical-model dependency and execute the experiment:
 
 ```bash
-pip install -e '.[dev,models]'
-./.venv/bin/python -m jupyter nbconvert --to notebook --execute notebooks/05_arima_forecast.ipynb --output /tmp/trm_arima_forecast.ipynb
+uv sync --all-packages --all-extras
+uv run jupyter nbconvert --to notebook --execute 01-experimentation/notebooks/05_arima_forecast.ipynb --output /tmp/trm_arima_forecast.ipynb
 ```
 
 The candidate orders, minimum history, optimizer limit, and refit policy are
@@ -155,7 +155,7 @@ operations.
 
 ## GARCH volatility experiment
 
-`src/trm_forecast/models/garch.py` and `src/trm_forecast/evaluation/garch.py`
+`02-industrialization/src/trm_forecast/models/garch.py` and `02-industrialization/src/trm_forecast/evaluation/garch.py`
 implement a leakage-aware GARCH(1,1) conditional-volatility experiment. The
 target is 100 times the log return, not the TRM level. The model uses a
 constant conditional mean and GARCH(1,1) variance, refitting every 10 origins
@@ -163,8 +163,8 @@ and updating its state with current-origin returns between refits. The existing
 optional `models` extra supplies the `arch` dependency:
 
 ```bash
-pip install -e '.[dev,models]'
-./.venv/bin/python -m jupyter nbconvert --to notebook --execute notebooks/06_garch_volatility.ipynb --output /tmp/trm_garch_volatility.ipynb
+uv sync --all-packages --all-extras
+uv run jupyter nbconvert --to notebook --execute 01-experimentation/notebooks/06_garch_volatility.ipynb --output /tmp/trm_garch_volatility.ipynb
 ```
 
 At horizon `h`, the realized volatility proxy is the squared cumulative scaled
@@ -193,8 +193,8 @@ stress.
 
 ## Markov regime-switching experiment
 
-`src/trm_forecast/models/regime_switching.py` and
-`src/trm_forecast/evaluation/regime_switching.py` implement one parsimonious
+`02-industrialization/src/trm_forecast/models/regime_switching.py` and
+`02-industrialization/src/trm_forecast/evaluation/regime_switching.py` implement one parsimonious
 two-state Markov-switching model for the same scaled log returns. It has a
 common constant conditional mean, regime-specific variances, and a constant
 two-state transition matrix. At each origin, the model is fitted using only
@@ -206,7 +206,7 @@ forecasting.
 Run the experiment with:
 
 ```bash
-./.venv/bin/python -m jupyter nbconvert --to notebook --execute notebooks/07_regime_switching.ipynb --output /tmp/trm_regime_switching.ipynb
+uv run jupyter nbconvert --to notebook --execute 01-experimentation/notebooks/07_regime_switching.ipynb --output /tmp/trm_regime_switching.ipynb
 ```
 
 The model produced 4,665 successful validation forecasts and 4,175 successful
@@ -226,13 +226,13 @@ episodes remain limitations.
 
 ## Layout
 
-- `src/trm_forecast/data`: ingestion and schema validation.
-- `src/trm_forecast/data/audit.py`: non-destructive historical quality audit.
-- `src/trm_forecast/features`: lag, return, rolling-volatility, and calendar features.
-- `src/trm_forecast/models`: baseline and optional statistical/deep-learning model adapters.
-- `src/trm_forecast/evaluation`: time-series backtesting and error metrics.
-- `src/trm_forecast/business`: exposure, scenario, and timing-value calculations.
-- `src/trm_forecast/pipeline`: an end-to-end daily forecast runner.
+- `02-industrialization/src/trm_forecast/data`: ingestion and schema validation.
+- `02-industrialization/src/trm_forecast/data/audit.py`: non-destructive historical quality audit.
+- `02-industrialization/src/trm_forecast/features`: lag, return, rolling-volatility, and calendar features.
+- `02-industrialization/src/trm_forecast/models`: baseline and optional statistical/deep-learning model adapters.
+- `02-industrialization/src/trm_forecast/evaluation`: time-series backtesting and error metrics.
+- `02-industrialization/src/trm_forecast/business`: exposure, scenario, and timing-value calculations.
+- `02-industrialization/src/trm_forecast/pipeline`: an end-to-end daily forecast runner.
 - `app`: small FastAPI and Streamlit entry points.
 
 The project is deliberately leakage-aware: features are shifted before being used for prediction, and backtests only train on observations available before each forecast origin.
@@ -250,7 +250,7 @@ local execution artifacts.
 To retrieve an explicit exploratory range and save the normalized result:
 
 ```bash
-./.venv/bin/python -c "import json; from pathlib import Path; from trm_forecast.data.ingestion import download_trm, normalize_download; raw = download_trm(start_date='2008-01-01', end_date=None); Path('data/raw/trm_full_records.json').write_text(json.dumps(raw.records, ensure_ascii=False, indent=2)); normalized = normalize_download(raw); normalized.to_csv('data/interim/trm_normalized.csv', index=False); print('raw records:', len(raw.records)); print('normalized records:', len(normalized)); print('latest:', normalized['date'].max().date())"
+uv run python -c "import json; from pathlib import Path; from trm_forecast.data.ingestion import download_trm, normalize_download; raw = download_trm(start_date='2008-01-01', end_date=None); Path('00-data/raw/trm_full_records.json').write_text(json.dumps(raw.records, ensure_ascii=False, indent=2)); normalized = normalize_download(raw); normalized.to_csv('00-data/interim/trm_normalized.csv', index=False); print('raw records:', len(raw.records)); print('normalized records:', len(normalized)); print('latest:', normalized['date'].max().date())"
 ```
 
 The start date is explicit while `end_date=None` lets the source determine its
@@ -262,7 +262,7 @@ test-period decision.
 Run the quality audit against the normalized local file:
 
 ```bash
-./.venv/bin/python -c "import pandas as pd; from trm_forecast.data.audit import audit_trm; print(audit_trm(pd.read_csv('data/interim/trm_normalized.csv')).to_dict())"
+uv run python -c "import pandas as pd; from trm_forecast.data.audit import audit_trm; print(audit_trm(pd.read_csv('00-data/interim/trm_normalized.csv')).to_dict())"
 ```
 
 The audit is non-destructive. It reports valid observation counts, date coverage,
@@ -274,14 +274,14 @@ are not inferred. No values are filled, interpolated, deduplicated, or removed.
 Execute the notebooks from the repository root with Jupyter installed:
 
 ```bash
-./.venv/bin/python -m jupyter nbconvert --to notebook --execute notebooks/01_data_audit.ipynb --output /tmp/trm_data_audit.ipynb
-./.venv/bin/python -m jupyter nbconvert --to notebook --execute notebooks/02_exploratory_analysis.ipynb --output /tmp/trm_exploratory_analysis.ipynb
+uv run jupyter nbconvert --to notebook --execute 01-experimentation/notebooks/01_data_audit.ipynb --output /tmp/trm_data_audit.ipynb
+uv run jupyter nbconvert --to notebook --execute 01-experimentation/notebooks/02_exploratory_analysis.ipynb --output /tmp/trm_exploratory_analysis.ipynb
 ```
 
-The regenerated local file is `data/interim/trm_normalized.csv`. The latest
+The regenerated local file is `00-data/interim/trm_normalized.csv`. The latest
 full-history run contains 4,456 observations from 2008-01-03 through
 2026-10-20, with columns `date`, `trm`, `source`, and `retrieved_at`. The raw
-response is preserved locally as `data/raw/trm_full_records.json`; both data
+response is preserved locally as `00-data/raw/trm_full_records.json`; both data
 files are ignored by Git. The source includes dates such as Saturdays because
 TRM validity dates are source observations, not an assumed Monday-Friday
 schedule. This exploratory coverage is not a final model-period decision.
@@ -289,25 +289,25 @@ schedule. This exploratory coverage is not a final model-period decision.
 Run all tests with:
 
 ```bash
-./.venv/bin/python -m pytest
+cd 02-industrialization && uv run pytest
 ```
 
 ## BanRep TRM and TES exogenous features
 
-`src/trm_forecast/data/banrep.py` reads SUAMECA CSV exports (UTF-8 with BOM,
+`02-industrialization/src/trm_forecast/data/banrep.py` reads SUAMECA CSV exports (UTF-8 with BOM,
 `YYYY/MM/DD` dates under a `Periodo(MMM DD, AAAA)` header). The TRM export has
 one row per calendar day with the TRM in force; gaps, blanks and duplicates
 raise errors. The TES export has zero-coupon rates in percent for the COP and
 UVR curves at 1, 5 and 10 years; missing UVR values stay NaN.
-`src/trm_forecast/data/calendar.py` builds Colombian business days with the
-`holidays` package. `src/trm_forecast/features/exogenous.py` derives curve
+`02-industrialization/src/trm_forecast/data/calendar.py` builds Colombian business days with the
+`holidays` package. `02-industrialization/src/trm_forecast/features/exogenous.py` derives curve
 slope, breakeven inflation and daily changes on each TES observation row and
 aligns every column to forecast origins with an as-of join: a value observed
 on day d is used from d + `min_lag_days` (default 1) and becomes missing after
 `max_age_days` (default 7). Paths and both parameters live under `banrep` in
 `configs/base.yaml`.
 
-`notebooks/10_banrep_tes_exogenous.ipynb` audits both exports and the aligned
+`01-experimentation/notebooks/10_banrep_tes_exogenous.ipynb` audits both exports and the aligned
 features. Of 147 Colombian business days since 2008 whose TRM repeats the
 previous business day, 129 follow a US federal holiday and 16 are the first
 business day of a year; two remain unexplained. On training origins, TES
@@ -319,9 +319,9 @@ zero-coupon curve is an unverified assumption.
 
 ## FRED exogenous series and publication delays
 
-`src/trm_forecast/data/fred.py` downloads the series listed under `fred` in
+`02-industrialization/src/trm_forecast/data/fred.py` downloads the series listed under `fred` in
 `configs/base.yaml` (`python -m trm_forecast.data.fred`) into
-`data/raw/fred/<series>.csv` with a JSON metadata file. Requests page until
+`00-data/raw/fred/<series>.csv` with a JSON metadata file. Requests page until
 FRED's reported count is reached; FRED's `"."` marker becomes NaN and any
 other non-numeric value raises. The API key is read from `FRED_API_KEY` in
 the environment or `.env` and is redacted from stored metadata and error
@@ -338,7 +338,7 @@ yields, `DFF`, `T10YIE` and `VIXCLS`, five days for the weekly H.10 release
 two weeks. ALFRED dates 33 holiday observations (mostly VIX) before their own
 date; they are counted and clipped to the observation date.
 
-`align_fred` in `src/trm_forecast/features/exogenous.py` builds levels, log
+`align_fred` in `02-industrialization/src/trm_forecast/features/exogenous.py` builds levels, log
 returns (`r_`) and differences (`d_`) on each series' own observations and
 aligns them to forecast origins. A value is used from its first release plus
 `use_delay_days` (1: the decision is taken in the morning). Before ALFRED
@@ -349,7 +349,7 @@ weekday plus that delay. `align_asof` now takes lags by weekday or explicit
 per-observation availability and makes availability non-decreasing in the
 observation date, so a late release holds back later values.
 
-`notebooks/11_fred_exogenous.ipynb` audits the downloads and the lags and
+`01-experimentation/notebooks/11_fred_exogenous.ipynb` audits the downloads and the lags and
 compares the release-based alignment with a naive one-day lag on training
 origins. Under the naive rule MXN, BRL and dollar-index returns dated D-1
 have Spearman correlations of 0.42-0.49 with the TRM return into D and about

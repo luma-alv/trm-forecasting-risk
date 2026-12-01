@@ -51,15 +51,15 @@ Tres reglas guían todo el trabajo:
 
 ## Datos
 
-Los archivos de datos no se suben a Git (`data/` está en `.gitignore`); cada persona los pone en
+Los archivos de datos no se suben a Git (`00-data/` está en `.gitignore`); cada persona los pone en
 su copia local.
 
 | Fuente | Contenido | Ubicación local |
 |---|---|---|
-| datos.gov.co `ceyp-9c7c` | TRM certificada, una fila por certificación | `data/raw/trm_full_records.json` (se descarga) |
-| BanRep SUAMECA | TRM vigente por día calendario | `data/raw/banrep/trm_daily.csv` |
-| BanRep SUAMECA | TES cero cupón, pesos y UVR, a 1, 5 y 10 años | `data/raw/banrep/tes_zero_coupon.csv` |
-| FRED / ALFRED | Tasas de EE. UU., inflación esperada, dólar, VIX, Brent, MXN, BRL y sus fechas de publicación | `data/raw/fred/` (se descarga; requiere `FRED_API_KEY` en `.env`) |
+| datos.gov.co `ceyp-9c7c` | TRM certificada, una fila por certificación | `00-data/raw/trm_full_records.json` (se descarga) |
+| BanRep SUAMECA | TRM vigente por día calendario | `00-data/raw/banrep/trm_daily.csv` |
+| BanRep SUAMECA | TES cero cupón, pesos y UVR, a 1, 5 y 10 años | `00-data/raw/banrep/tes_zero_coupon.csv` |
+| FRED / ALFRED | Tasas de EE. UU., inflación esperada, dólar, VIX, Brent, MXN, BRL y sus fechas de publicación | `00-data/raw/fred/` (se descarga; requiere `FRED_API_KEY` en `.env`) |
 
 Para exportar de SUAMECA: buscar la serie, descargar en CSV y guardar con el nombre de la tabla.
 El archivo `.env` (también ignorado por Git) lleva la llave de FRED:
@@ -70,28 +70,38 @@ FRED_API_KEY=tu_llave
 
 ## Estructura
 
+El repositorio sigue las zonas de Labsoft Gait (detalle en `CLAUDE.md`, sección 4):
+
 ```
-configs/base.yaml        Rutas, particiones y parámetros de los modelos
-src/trm_forecast/
-  data/                  Descarga, lectura de BanRep, validación, calendario
-  features/              Variables de la TRM y alineación de variables externas
-  models/                Caminata aleatoria, ARIMA, GARCH, régimen, Ridge
-  evaluation/            Protocolo temporal, backtesting y métricas
-  business/              Evaluación económica de la recomendación
-notebooks/               Un notebook por experimento, numerados en orden
-tests/                   Pruebas (no dependen de internet)
+configs/base.yaml        Rutas, particiones y parámetros (las rutas son relativas a la raíz)
+00-data/                 Datos locales: raw, interim, processed, models (no se suben a Git)
+01-experimentation/      Notebooks numerados en orden, reportes y seguimiento de MLflow
+02-industrialization/    El paquete trm_forecast y sus pruebas
+  src/trm_forecast/
+    data/                Descarga, lectura de BanRep, validación, calendario
+    features/            Variables de la TRM y alineación de variables externas
+    models/              Caminata aleatoria, ARIMA, GARCH, régimen, Ridge
+    evaluation/          Protocolo temporal, backtesting y métricas
+    business/            Evaluación económica de la recomendación
+  tests/                 Pruebas (no dependen de internet)
+03-serving/              API (FastAPI)
+04-application/          Tablero (Streamlit)
+05-deployment/           Despliegue en AWS
 docs/technical-notes.md  Detalle técnico de cada experimento y sus resultados
 ```
 
 ## Cómo correrlo
 
+Todo se instala en un solo entorno con [uv](https://docs.astral.sh/uv/) desde la raíz del repo:
+
 ```bash
-pip install -e '.[dev,models]'
-pytest
-jupyter nbconvert --to notebook --execute --inplace notebooks/10_banrep_tes_exogenous.ipynb
-python -m trm_forecast.data.fred          # descarga las series de FRED
-python -m trm_forecast.data.fred --lags   # fechas de primera publicación (ALFRED)
-jupyter nbconvert --to notebook --execute --inplace notebooks/11_fred_exogenous.ipynb
+uv sync --all-packages --all-extras
+cd 02-industrialization && uv run pytest && cd ..
+uv run ruff check .
+uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/10_banrep_tes_exogenous.ipynb
+uv run python -m trm_forecast.data.fred          # descarga las series de FRED
+uv run python -m trm_forecast.data.fred --lags   # fechas de primera publicación (ALFRED)
+uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/11_fred_exogenous.ipynb
 ```
 
 Los comandos de descarga de la TRM y de los demás notebooks están en
