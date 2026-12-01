@@ -1,39 +1,35 @@
-"""Daily forecast command-line pipeline."""
+"""Daily run: write the production forecast for the next business days to a CSV.
+
+``python -m trm_forecast.pipeline.daily_run --output 00-data/processed/daily_forecast.csv``
+"""
+
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
+
 import pandas as pd
-import yaml
-from trm_forecast.data.ingestion import load_trm
-from trm_forecast.models.baseline import forecast_last
+
+from trm_forecast.paths import project_root
+from trm_forecast.predict import forecast
 
 
-def run(input_path, output_path, config_path=None):
-    if config_path is None:
-        from trm_forecast.paths import CONFIG_RELATIVE_PATH, project_root
-
-        config_path = project_root() / CONFIG_RELATIVE_PATH
-    with open(config_path, encoding="utf-8") as stream:
-        config = yaml.safe_load(stream)
-    data = load_trm(input_path, config["data"]["date_column"], config["data"]["value_column"])
-    horizon = int(config["forecast"]["horizon"])
-    forecast = forecast_last(data[config["data"]["value_column"]], horizon)
-    result = forecast.rename("forecast").to_frame()
-    result["model"] = "naive_last"
-    result.index.name = "date"
-    output = Path(output_path)
+def run(output_path: str | Path, root: Path | None = None) -> pd.DataFrame:
+    """Compute ``forecast()`` and write it to ``output_path`` (relative to the repo root)."""
+    base = root if root is not None else project_root()
+    result = forecast(root=base)
+    output = base / output_path
     output.parent.mkdir(parents=True, exist_ok=True)
-    result.to_csv(output)
+    result.to_csv(output, index=False)
     return result
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Run the daily TRM forecast")
-    parser.add_argument("--input", required=True)
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--config", default=None, help="defaults to <repo root>/configs/base.yaml")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Write the daily TRM forecast")
+    parser.add_argument("--output", required=True, help="CSV path relative to the repo root")
     args = parser.parse_args()
-    run(args.input, args.output, args.config)
+    result = run(args.output)
+    print(result.to_string(index=False))
 
 
 if __name__ == "__main__":

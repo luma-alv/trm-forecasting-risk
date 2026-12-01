@@ -1,34 +1,43 @@
-"""Optional HTTP API for a latest-value TRM forecast."""
-from pathlib import Path
-from trm_forecast.data.ingestion import load_trm
-from trm_forecast.models.baseline import forecast_last
+"""HTTP API over the production forecast.
 
-try:
-    from fastapi import FastAPI, HTTPException
-except ImportError:  # pragma: no cover
-    FastAPI = None
+Serving depends only on ``trm_forecast.predict``: it never trains, evaluates or imports the
+sandbox. Run with ``uv run uvicorn api:app --app-dir 03-serving``.
+"""
 
+from __future__ import annotations
 
-def create_app(data_path="00-data/raw/trm.csv"):
-    if FastAPI is None:
-        raise ImportError("install the 'app' extra to use the API")
-    app = FastAPI(title="TRM Forecast API", version="0.1.0")
+from fastapi import FastAPI, HTTPException
 
-    @app.get("/health")
-    def health():
-        return {"status": "ok"}
+from trm_forecast.predict import forecast
 
-    @app.get("/forecast")
-    def forecast(horizon: int = 5):
-        if horizon < 1 or horizon > 10:
-            raise HTTPException(400, "horizon must be between 1 and 10")
-        if not Path(data_path).exists():
-            raise HTTPException(404, "TRM data file not found")
-        data = load_trm(data_path)
-        result = forecast_last(data["trm"], horizon)
-        return {"forecast": [{"date": date.isoformat(), "trm": value} for date, value in result.items()]}
+MAX_HORIZON = 10
 
-    return app
+app = FastAPI(title="TRM Forecast API", version="0.2.0")
 
 
-app = create_app() if FastAPI is not None else None
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/forecast")
+def get_forecast(horizon: int = MAX_HORIZON) -> dict:
+    """Forecast for the next ``horizon`` Colombian business days (1 to 10)."""
+    if not 1 <= horizon <= MAX_HORIZON:
+        raise HTTPException(400, f"horizon must be between 1 and {MAX_HORIZON}")
+    try:
+        result = forecast(horizons=range(1, horizon + 1))
+    except FileNotFoundError as exc:
+        raise HTTPException(503, "TRM data is not available on the server") from exc
+    return {
+        "origin": result["origin"].iloc[0].date().isoformat(),
+        "model": result["model"].iloc[0],
+        "forecast": [
+            {
+                "horizon": int(row.horizon),
+                "date": row.target_date.date().isoformat(),
+                "trm": row.forecast,
+            }
+            for row in result.itertuples()
+        ],
+    }

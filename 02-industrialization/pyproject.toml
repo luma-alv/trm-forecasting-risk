@@ -2,15 +2,17 @@
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+# Production only: ingestion, features known at the origin, the promoted model and `predict`.
+# It never imports the sandbox (01-experimentation); add a model's dependencies here only when
+# that model is promoted.
 [project]
 name = "trm-forecasting-risk"
 version = "0.1.0"
-description = "Short-horizon TRM forecasting and FX exposure analysis."
+description = "Production pipeline of the TRM settlement-day forecaster."
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "pandas>=2.0", "PyYAML>=6.0", "holidays>=0.40"]
+dependencies = ["numpy>=1.24", "pandas>=2.2", "PyYAML>=6.0", "holidays>=0.40"]
 
 [project.optional-dependencies]
-models = ["statsmodels>=0.14", "arch>=6.0", "torch>=2.4"]
 dev = ["pytest>=7.0", "ruff>=0.4"]
 
 [tool.setuptools.packages.find]

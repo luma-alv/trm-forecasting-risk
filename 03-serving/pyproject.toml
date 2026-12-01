@@ -1,9 +1,16 @@
 [project]
 name = "trm-serving"
 version = "0.1.0"
-description = "HTTP API (FastAPI) over the trm_forecast package."
+description = "HTTP API (FastAPI) over trm_forecast.predict; no training code."
 requires-python = ">=3.10"
 dependencies = ["trm-forecasting-risk", "fastapi>=0.100", "uvicorn>=0.23"]
 
+[project.optional-dependencies]
+dev = ["httpx>=0.25", "pytest>=7.0"]
+
 [tool.uv.sources]
 trm-forecasting-risk = { workspace = true }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
