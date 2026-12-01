@@ -40,15 +40,20 @@ Tres reglas guían todo el trabajo:
 
 | Tema | Estado |
 |---|---|
-| TRM: descarga, validación y auditoría | Hecho |
-| Propiedades estadísticas: estacionariedad, autocorrelación, heterocedasticidad, colas, GARCH | Hecho (notebook 03) |
-| Caminata aleatoria, ARIMA, GARCH, cambio de régimen, Ridge | Hecho (ver notas técnicas) |
-| Evaluación económica (ahorro frente al primer día) | Hecho |
-| Tasas TES de BanRep como variables | Hecho (notebook 10) |
-| Calendario de días hábiles de Colombia | Hecho |
-| Variables de EE. UU. y globales (FRED) con su rezago real de publicación | Hecho (notebook 11) |
+| TRM: descarga, validación y auditoría; objetivo SUAMECA por día hábil | Hecho (1_1) |
+| Propiedades estadísticas: estacionariedad, autocorrelación, heterocedasticidad, colas, GARCH | Hecho (1_1) |
+| Dataset con TES, IBR, tasa de política, comercio exterior y FRED, alineados por disponibilidad | Hecho (1_2) |
+| Caminata aleatoria, ARIMA, Ridge, GARCH y cambio de régimen | Hecho (1_3) |
+| Selección de variables (ruido y forward) y redes MLP, CNN, LSTM y GRU cuantílicas | Hecho (1_4) |
+| Comparación con pruebas (DM, Clark–West, Pesaran–Timmermann), intervalos y valor de negocio | Hecho (1_5) |
 | Pronóstico probabilístico de trayectorias y P(mejor día) | Pendiente |
-| Redes (LSTM/GRU) y prototipo en AWS | Pendiente |
+| Pipeline diario y prototipo en AWS | Pendiente |
+
+**Resultado en validación (2023–2024):** ningún modelo le gana a la caminata aleatoria en el
+pronóstico puntual, así que la persistencia queda como pronóstico de producción. La red
+`cnn1d_w20_h64_forward` da los intervalos mejor calibrados (cubre 81,2 % frente a 80 % nominal). El
+beneficio de negocio de los modelos se explica por la tendencia bajista de la TRM en esos años, no
+por habilidad. Detalle en `docs/technical-notes.md`.
 
 ## Datos
 
@@ -60,9 +65,15 @@ su copia local.
 | datos.gov.co `ceyp-9c7c` | TRM certificada, una fila por certificación | `00-data/raw/trm_full_records.json` (se descarga) |
 | BanRep SUAMECA | TRM vigente por día calendario | `00-data/raw/banrep/trm_daily.csv` |
 | BanRep SUAMECA | TES cero cupón, pesos y UVR, a 1, 5 y 10 años | `00-data/raw/banrep/tes_zero_coupon.csv` |
-| FRED / ALFRED | Tasas de EE. UU., inflación esperada, dólar, VIX, Brent, MXN, BRL y sus fechas de publicación | `00-data/raw/fred/` (se descarga; requiere `FRED_API_KEY` en `.env`) |
+| BanRep SUAMECA (servicio REST, series 241 y 59) | IBR overnight y tasa de política monetaria, diarias | `00-data/raw/banrep/ibr_overnight.json`, `policy_rate.json` |
+| BanRep `sec_ext_009` y `sec_ext_010` (.xls) | Exportaciones FOB e importaciones CIF mensuales | `00-data/raw/banrep/exports_fob.xls`, `imports_cif.xls` |
+| FRED / ALFRED | Tasas de EE. UU., inflación esperada, dólar (amplio y emergentes), VIX, Brent, WTI, NASDAQ, MXN, BRL y sus fechas de publicación | `00-data/raw/fred/` (se descarga; requiere `FRED_API_KEY` en `.env`) |
 
 Para exportar de SUAMECA: buscar la serie, descargar en CSV y guardar con el nombre de la tabla.
+Las series diarias se guardan tal como las devuelve
+`https://suameca.banrep.gov.co/estadisticas-economicas-back/rest/estadisticaEconomicaRestService/consultaInformacionSerie?idSerie=<id>`,
+y el comercio exterior desde
+`https://suameca.banrep.gov.co/archivos/sector_externo_tasas_cambio_derivados/comercio_exterior/`.
 El archivo `.env` (también ignorado por Git) lleva la llave de FRED:
 
 ```
@@ -71,22 +82,22 @@ FRED_API_KEY=tu_llave
 
 ## Estructura
 
-El repositorio sigue las zonas de Labsoft Gait (detalle en `CLAUDE.md`, sección 4):
+El repositorio sigue las zonas de Labsoft Gait (detalle en `CLAUDE.md`, sección 4). 01 y 02 son
+independientes: 01 es el sandbox donde se prueba todo y 02 tiene solo lo que va a producción.
 
 ```
 configs/base.yaml        Rutas, particiones y parámetros (las rutas son relativas a la raíz)
 00-data/                 Datos locales: raw, interim, processed, models (no se suben a Git)
-01-experimentation/      Notebooks numerados en orden, reportes y seguimiento de MLflow
-02-industrialization/    El paquete trm_forecast y sus pruebas
-  src/trm_forecast/
-    data/                Descarga, lectura de BanRep, validación, calendario
-    features/            Variables de la TRM y alineación de variables externas
-    models/              Caminata aleatoria, ARIMA, GARCH, régimen, Ridge
-    evaluation/          Protocolo temporal, backtesting y métricas
-    business/            Evaluación económica de la recomendación
-  tests/                 Pruebas (no dependen de internet)
-03-serving/              API (FastAPI)
-04-application/          Tablero (Streamlit)
+01-experimentation/      Sandbox: paquete utils, sus pruebas y los cinco notebooks
+  notebooks/
+    1_1_raw_data_profiling          Fuentes, objetivo y propiedades estadísticas
+    1_2_raw_data_processing         Dataset del modelo: cada variable como se conocía en cada origen
+    1_3_dataset_statistical_models  Persistencia, ARIMA, Ridge, GARCH y régimen en validación
+    1_4_dataset_deep_learning       Selección de variables y redes (MLP, CNN, LSTM, GRU)
+    1_5_predictions_comparison      Pruebas, intervalos, valor de negocio y modelo para producción
+02-industrialization/    Producción: paquete trm_forecast (ingesta, objetivo, predict) y pruebas
+03-serving/              API (FastAPI); solo usa trm_forecast.predict
+04-application/          Tablero (Streamlit); habla con la API por HTTP
 05-deployment/           Despliegue en AWS
 docs/technical-notes.md  Detalle técnico de cada experimento y sus resultados
 ```
@@ -97,16 +108,26 @@ Todo se instala en un solo entorno con [uv](https://docs.astral.sh/uv/) desde la
 
 ```bash
 uv sync --all-packages --all-extras
+cd 01-experimentation && uv run pytest && cd ..
 cd 02-industrialization && uv run pytest && cd ..
-uv run ruff check .
-uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/10_banrep_tes_exogenous.ipynb
-uv run python -m trm_forecast.data.fred          # descarga las series de FRED
+uv run python -m trm_forecast.data.fred          # descarga las series de FRED (FRED_API_KEY en .env)
 uv run python -m trm_forecast.data.fred --lags   # fechas de primera publicación (ALFRED)
-uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/11_fred_exogenous.ipynb
 ```
 
-Los comandos de descarga de la TRM y de los demás notebooks están en
-[docs/technical-notes.md](docs/technical-notes.md).
+Los notebooks se corren en orden, porque cada uno lee lo que escribe el anterior:
+
+```bash
+for nb in 1_1_raw_data_profiling 1_2_raw_data_processing 1_3_dataset_statistical_models 1_4_dataset_deep_learning 1_5_predictions_comparison; do
+  uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/$nb.ipynb
+done
+```
+
+La API y el tablero:
+
+```bash
+uv run uvicorn api:app --app-dir 03-serving
+uv run streamlit run 04-application/dashboard.py
+```
 
 ## Alcance
 

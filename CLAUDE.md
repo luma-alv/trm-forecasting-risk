@@ -53,13 +53,22 @@ Fechas: propuesta 2026-09-25, avance 2026-10-23, entrega final y presentación 2
 `[POR CONFIRMAR: fechas vigentes y cronograma detallado que pidió el profesor; no están en el repo,
 los resuelve el cronograma del curso]`.
 
-**Estado (2026-11-24)**
-- **Hecho:** TRM (`ceyp-9c7c` y SUAMECA); BanRep TES; FRED con fechas de primera publicación
-  (ALFRED); calendario colombiano; persistencia, ARIMA, GARCH(1,1), Markov de 2 estados, Ridge;
-  evaluación económica con pronósticos puntuales.
-- **Pendiente:** trayectorias y P(mejor día); baselines probabilísticos y de decisión; MASE,
-  pinball, cobertura, Diebold-Mariano y Brier; modelos con exógenas (ARIMAX, GJR-GARCH, Ridge
-  exógeno); LSTM/GRU cuantílica; pipeline diario y app en AWS.
+**Estado (2026-12-01)**
+- **Hecho:**
+  - Datos: TRM SUAMECA por día hábil (objetivo) y `ceyp-9c7c` (cruce); BanRep TES, IBR, tasa de
+    política y comercio exterior; FRED con fechas de primera publicación (ALFRED); calendario
+    colombiano; dataset alineado por disponibilidad (1_2).
+  - Modelos: persistencia, ARIMA, GARCH(1,1), Markov de 2 estados y Ridge (1_3); selección de
+    variables y redes cuantílicas MLP, CNN, LSTM y GRU (1_4).
+  - Evaluación: Diebold-Mariano, Clark-West y Pesaran-Timmermann; pinball y cobertura; baselines
+    de decisión (oráculo y monto fraccionado) (1_5).
+  - Resultado en validación: la persistencia queda como pronóstico puntual y
+    `cnn1d_w20_h64_forward` para los intervalos.
+- **Pendiente:**
+  - Trayectorias conjuntas, P(mejor día) y Brier; caminata aleatoria con bootstrap y GARCH simulado.
+  - MASE.
+  - ARIMAX y GJR-GARCH.
+  - Pipeline diario y app en AWS.
 - **Más detalle:** `README.md` (estado) y `docs/technical-notes.md` (resultados por experimento).
 
 ---
@@ -207,7 +216,7 @@ es nuevo. N4, N5, N11, N12 y N14 de Labsoft dependen de sus zonas y del espejo e
 | Id | Regla |
 |---|---|
 | N1 | Nombre `1_N_<entrada>_<acción>.ipynb` como en Labsoft, uno por etapa: `1_1_raw_data_profiling`, `1_2_raw_data_processing`, `1_3_dataset_statistical_models`, `1_4_dataset_deep_learning`, `1_5_predictions_comparison` (decisión del 2026-12-01). Renombrar o agregar etapas requiere aprobación |
-| N2 | Celda 0 (markdown): título, las preguntas que responde y una tabla `\| Artifact \| Path \|` con entradas y salidas. Hoy solo `03_statistical_diagnostics` tiene la tabla; 01, 02 y 04–11 no (revisado el 2026-12-01) `[PENDIENTE]` |
+| N2 | Celda 0 (markdown): título, las preguntas que responde y una tabla `\| Artifact \| Path \|` con entradas y salidas. Los cinco notebooks la tienen (2026-12-01) |
 | N3 | Celda 1: única celda de configuración. Imports y luego `project_root` (el primer padre con `configs/base.yaml`), `config = yaml.safe_load(configs/base.yaml)`, semillas y umbrales. No se agregan imports ni rutas después |
 | N4 | Los datos se leen de `00-data/` con rutas tomadas de la configuración. Nada absoluto |
 | N5 | Solo se escribe lo que declara la celda 0, y siempre en `00-data/processed/` o `01-experimentation/reports/` |
@@ -215,7 +224,7 @@ es nuevo. N4, N5, N11, N12 y N14 de Labsoft dependen de sus zonas y del espejo e
 | N7 | Una celda `## N. Title` por paso, que explique el método y la decisión antes del código. Cierra con una sección `## Limitations` |
 | N8 | Celdas de código de ~90 líneas como máximo |
 | N9 | Inglés en markdown, identificadores y columnas |
-| N10 | Se ejecutan de punta a punta con `nbconvert --execute` y se versionan con salidas. Una re-ejecución que solo cambia marcas de tiempo no se versiona. Hoy 05–09 están versionados sin salidas (revisado el 2026-12-01) `[PENDIENTE]` |
+| N10 | Se ejecutan de punta a punta con `nbconvert --execute` y se versionan con salidas. Una re-ejecución que solo cambia marcas de tiempo no se versiona. Los cinco corren sin errores ni stderr (2026-12-01) |
 | N11 | Las correlaciones y tablas son descriptivas y se calculan sobre train. La selección se hace en validación |
 | N12 | Si un resultado debe coincidir con una referencia (por ejemplo, TRM de dos fuentes o los números de un experimento anterior), se imprime la comparación |
 | N13 | Todo resultado de pronóstico o de negocio imprime su comparación contra la caminata aleatoria en los mismos orígenes y horizontes, y declara partición, orígenes y horizontes (sección 6) |
@@ -261,7 +270,7 @@ trm-forecasting-risk/
 ├── 05-deployment/            # despliegue AWS (hoy solo README)
 └── docs/
     ├── technical-notes.md    # resultados y supuestos por experimento
-    └── decisions.md          # [PROPUESTO] registro de decisiones (sección 5)
+    └── decisions.md          # registro de decisiones (sección 5)
 ```
 
 `[POR CONFIRMAR: reportes]` `docs/technical-notes.md` cita `reports/10_ridge_economic_robustness.md`,
@@ -297,7 +306,6 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 **Limpieza pendiente** (no se borra nada sin preguntar)
 - `00-data/interim/_tmp/fig.png` es basura temporal (ignorada por `00-data/interim/*` en `.gitignore`).
 - `02-industrialization/src/trm_forecasting_risk.egg-info/` es un artefacto; ya está ignorado (`*.egg-info/`).
-- `docs/context-for-claude-code.md` queda reemplazado por este archivo y puede borrarse.
 - `00-data/raw/banrep/tes_zero_coupon.csv` hay que volver a exportarlo de SUAMECA.
 - `05-deployment/README.md` es un placeholder.
 
@@ -347,7 +355,7 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 **Cómo documentar decisiones**
 - Las decisiones de diseño (variable objetivo, disponibilidad, particiones, modelo elegido, spread)
   van en `docs/decisions.md`, una entrada por decisión: fecha, decisión, alternativas, evidencia
-  (notebook o partición) y quién la tomó `[PROPUESTO: no existe aún]`.
+  (notebook o partición) y quién la tomó.
 - Los resultados de cada experimento van en `docs/technical-notes.md`.
 - El plan de commits de una historia va en `PLAN.md`, que no se versiona, como en Labsoft
   (`labsoft-gait/AGENTS.md`, "Git workflow"). Sin comando `/story`: no existe.
@@ -404,13 +412,18 @@ resuelven sin preguntar)
   desde *d* + rezago. Cada columna toma su último valor no faltante; los valores más viejos que
   `max_age_days` se descartan (BanRep: `banrep.max_age_days`; FRED: el mayor rezago de respaldo de
   la serie + `fred.stale_after_days`, en `align_fred`).
-- **BanRep TES:** `min_lag_days = 1` (supuesto sin verificar sobre la hora de publicación de la curva).
+- **BanRep TES, IBR y tasa de política:** `min_lag_days = 1` (supuesto sin verificar sobre la hora
+  de publicación).
 - **FRED:** fecha de primera publicación según ALFRED + `use_delay_days`. Antes de que exista
   ALFRED se usan rezagos por día de la semana (`fallback_min_lag_days`, cuantil 0,99, medidos el
   2026-11-09).
 - Las series mensuales que se revisan solo entran con vintages. ISE y PIB quedan excluidos.
+  **Inconsistencia (2026-12-01):** las exportaciones FOB y las importaciones CIF entraron sin
+  vintages, con un rezago de fin de mes + 60 días (`banrep.trade_publication_lag_days`), y la
+  selección de 1_4 las elige. `[DECISIÓN ABIERTA: excluirlas | aceptarlas como excepción
+  documentada]` (`docs/decisions.md`).
 - Las features rodantes usan `shift(1)`. El escalado y la selección se ajustan solo con train.
-- Calendario: los festivos de EE. UU. y el primer día hábil del año repiten la TRM (notebook 10).
+- Calendario: los festivos de EE. UU. y el primer día hábil del año repiten la TRM (notebook 1_1).
   Un pronóstico para esos días es un valor ya conocido y debe tratarse así.
 
 **Baselines obligatorios**: todo modelo se reporta contra ellos, en los mismos orígenes y horizontes.
