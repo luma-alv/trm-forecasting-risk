@@ -180,6 +180,36 @@ those whose 10–90 % coverage is within 5 points of 80 %.
   million per USD 100,000. The best realised day is horizon 1 or 10 in 39 % (importer) and 41 %
   (exporter) of origins, against 20 % for uniform days: the arcsine-law U shape of a random walk.
 
+## Joint trajectories and P(best day) (1_3 and 1_5, validation)
+
+**Paths.** `models/trajectories.py` simulates 2,000 joint paths of the next ten business days at
+every origin, from the returns known at that origin. All three generators are random walks in the
+mean:
+
+- `bootstrap`: i.i.d. resampling of past returns.
+- `ewma`: filtered historical simulation. Past shocks are standardized by the EWMA volatility and
+  rescaled by a variance that updates along each path.
+- `garch`: the same, with GARCH(1,1) parameters refitted every 10 origins.
+
+`evaluation/trajectories.py` turns the paths into, per horizon: P(lowest), P(highest), the expected
+benefit against day 1, and level quantiles. The baseline is `climatological_best_day`, the
+best-day frequencies of ten-day windows on train. Scoring uses the multi-class Brier score.
+
+**Settlement rule.** `business/settlement.choose_settlement_day` waits for the day with the
+highest expected benefit only if that benefit exceeds `trajectories.min_edge` COP/USD, otherwise
+it settles on day 1; `p_best` breaks ties.
+
+**Results** (479 complete origins):
+
+- **Coverage.** The 10–90 % path intervals cover 73–76 % (nominal 80 %).
+- **No skill.** P(best day) has the U shape (about 20 % on day 1, 17–20 % on day 10), but its
+  Brier score is no better than the train frequencies (skill −0.1 % to −0.4 %).
+- **The paths carry the 2008–2022 upward drift.** The resampled shocks have a positive mean, so
+  the expected benefit of waiting reaches +8.5 to +13 COP/USD at day 10 for exporters. With
+  `min_edge = 0`, exporters always wait and lose 8.2–8.6 COP/USD (the TRM fell in 2023–2024).
+  Importers settle on day 1 at 87–94 % of origins.
+- **Next.** Driftless paths (centred shocks), with `min_edge` tied to the spread (open decision 4).
+
 ## Business-value evaluation (method)
 
 `business/evaluation.evaluate_business_value` selects, per origin and model, the horizon with the
@@ -197,7 +227,7 @@ no spread, fees or execution costs (open decision 4). "Día 1" is horizon 1, the
 Argmin and argmax over point forecasts are degenerate for random-walk-like models: persistence
 and ARIMA always pick day 1, and drift always picks day 10. The business question, "which day is
 most likely the best, and with what confidence", needs joint simulated trajectories, P(day d is
-best) and its Brier score. **No model produces them yet; this is the next modelling step.**
+best) and its Brier score. The section above does this with random-walk paths.
 
 ## Superseded results
 
