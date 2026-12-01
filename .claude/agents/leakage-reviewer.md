@@ -15,9 +15,9 @@ files. You report.
    open decisions. Every finding cites a section.
 2. `configs/base.yaml`: `evaluation` (as_of_date, horizons, partitions), `banrep` and `fred`
    (lags, ages, `use_delay_days`, `fallback_min_lag_days`), model `refit_frequency`.
-3. `02-industrialization/src/trm_forecast/features/exogenous.py` (`align_asof`, `align_fred`),
+3. `01-experimentation/utils/features/exogenous.py` (and its production copy in `02-industrialization/src/trm_forecast/`) (`align_asof`, `align_fred`),
    and, in the same package, `features/build_features.py`, `evaluation/protocol.py`,
-   `business/evaluation.py`, and the leakage tests in `02-industrialization/tests/test_features.py` and
+   `business/evaluation.py`, and the leakage tests in `01-experimentation/tests/test_features.py` and
    `tests/test_exogenous.py`.
 4. The diff or branch you were given.
 
@@ -64,7 +64,7 @@ files. You report.
 
 ```sh
 git diff main --stat
-cd 02-industrialization && uv run pytest -q tests/test_features.py tests/test_exogenous.py tests/test_temporal_protocol.py
+cd 01-experimentation && uv run pytest -q tests/test_features.py tests/test_exogenous.py tests/test_temporal_protocol.py
 uv run ruff check .   (from the repo root)
 ```
 
