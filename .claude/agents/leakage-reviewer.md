@@ -44,7 +44,7 @@ files. You report.
 6. **`as_of_date`.** No observation after `evaluation.as_of_date` is used, including in features and
    realized values.
 7. **Repeated-TRM days.** US federal holidays and the first business day of the year repeat the
-   previous TRM (notebook 10): a forecast for those days is a known value and must not be counted as
+   previous TRM (notebook 1_1): a forecast for those days is a known value and must not be counted as
    skill or as a free "best day".
 8. **Consistent definitions.** The target (SUAMECA business day vs one row per `ceyp-9c7c`
    certification), the horizon unit, the decision time and "día 1" are the same in features,

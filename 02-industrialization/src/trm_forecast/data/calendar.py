@@ -7,7 +7,7 @@ candidate set of settlement days for an import or export payment.
 It is *not* the set of days on which a new TRM is certified: the FX market
 also closes when the US market is closed, so the TRM in force on the next
 Colombian business day repeats. That difference is audited in
-``notebooks/10_banrep_tes_exogenous.ipynb``.
+``notebooks/1_1_raw_data_profiling.ipynb``.
 """
 from __future__ import annotations
 

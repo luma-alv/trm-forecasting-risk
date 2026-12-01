@@ -2,6 +2,12 @@ data:
   # Target of every model since 2026-12-01: the TRM in force on each Colombian business day,
   # built from banrep.trm_daily_path by data/target.business_day_trm (open decision 1 resolved).
   target: suameca_business_days
+  # One row per business-day origin: target plus every driver known at the origin (notebook 1_2).
+  dataset_path: 00-data/processed/model_dataset.csv
+  # Predictions on validation written by notebooks 1_3 and 1_4, read by 1_5.
+  statistical_predictions_path: 00-data/processed/predictions_statistical.csv
+  volatility_predictions_path: 00-data/processed/predictions_volatility.csv
+  deep_learning_predictions_path: 00-data/processed/predictions_deep_learning.csv
   date_column: date
   value_column: trm
   # Normalized ceyp-9c7c TRM, one row per certification (written by normalize_download). Kept
@@ -60,7 +66,7 @@ regime_switching:
   maxiter: 500
   refit_frequency: 10
 diagnostics:
-  # Descriptive statistical properties (notebook 03), computed on the train partition only.
+  # Descriptive statistical properties (notebook 1_1), computed on the train partition only.
   acf_max_lag: 40
   ljung_box_lags: [5, 10, 20, 40]
   arch_lm_lags: [5, 10]
@@ -76,7 +82,7 @@ diagnostics:
   trading_days_per_year: 252
   ccf_max_lag: 10
 sequence:
-  # Direct multi-horizon deep-learning models (notebook 12, PyTorch). Inputs at origin t: the
+  # Direct multi-horizon deep-learning models (notebook 1_4, PyTorch). Inputs at origin t: the
   # last `window` log returns divided by the EWMA volatility known before each return, their
   # absolute value and the log EWMA volatility, plus the origin weekday. Target: cumulative log
   # returns to t+1..t+10 divided by (one-step EWMA volatility at t) * sqrt(h).
@@ -96,9 +102,30 @@ sequence:
   # Early stopping uses train origins from this date on; earlier origins whose targets reach it
   # are dropped (embargo), so the stopping set never overlaps the fitting set.
   early_stopping_start: "2021-01-01"
+selection:
+  # Feature selection on train only (notebook 1_4): fit 2008 .. early_stopping_start, score
+  # early_stopping_start .. end of train. Candidates are driver changes (r_*, d_*) whose missing
+  # share on train is at most max_missing_share (a missing value would drop a window sample).
+  horizons: [1, 5]
+  max_missing_share: 0.05
+  base_lags: 5
+  noise_columns: 5
+  seeds: [0, 1, 2, 3, 4]
+  keep_share: 0.6
+  permutation_repeats: 5
+  forward_tolerance: 0.002
+  forward_max_features: 6
+  model:
+    max_iter: 200
+    learning_rate: 0.05
+    max_leaf_nodes: 15
+    min_samples_leaf: 50
 business:
   exposure_currency: USD
   base_currency: COP
+  # Amount of the settlement scenario in the business evaluation (notebook 1_5); gross COP results
+  # scale linearly with it.
+  scenario_usd_amount: 100000
 banrep:
   # SUAMECA exports copied from the team's datasets folder (ignored by Git).
   trm_daily_path: 00-data/raw/banrep/trm_daily.csv
@@ -107,6 +134,18 @@ banrep:
   # A TES rate observed on day d is used from d + min_lag_days onwards.
   min_lag_days: 1
   max_age_days: 7
+  # Added 2026-12-01 from the SUAMECA REST service (series 241 and 59) and BanRep trade tables
+  # (sec_ext_009, sec_ext_010). Daily rates follow min_lag_days/max_age_days above.
+  ibr_path: 00-data/raw/banrep/ibr_overnight.json
+  policy_rate_path: 00-data/raw/banrep/policy_rate.json
+  exports_path: 00-data/raw/banrep/exports_fob.xls
+  imports_path: 00-data/raw/banrep/imports_cif.xls
+  trade_value_column: 2
+  # A month's trade value is used from month end + trade_publication_lag_days (DANE publishes
+  # about 45 days after month end; no vintages exist, so revisions are a known leak). Older than
+  # trade_max_age_days -> missing.
+  trade_publication_lag_days: 60
+  trade_max_age_days: 105
 fred:
   # Raw downloads (CSV + JSON metadata per series, ignored by Git). The API key
   # comes from FRED_API_KEY in the environment or .env, never from this file.
@@ -147,6 +186,6 @@ fred:
   # Values older than the largest fallback lag + stale_after_days are dropped.
   stale_after_days: 7
   # Changes: log returns for prices and indices, differences for rates.
-  log_return_series: [DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS, DCOILWTICO, DTWEXEMEGS,
-                      NASDAQCOM]
-  diff_series: [DFF, DGS3MO, DGS2, DGS10, T10YIE]
+  # DCOILWTICO is a difference, not a log return: WTI closed at -37.63 USD on 2020-04-20.
+  log_return_series: [DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS, DTWEXEMEGS, NASDAQCOM]
+  diff_series: [DFF, DGS3MO, DGS2, DGS10, T10YIE, DCOILWTICO]
