@@ -1,6 +1,12 @@
 data:
+  # Target of every model since 2026-12-01: the TRM in force on each Colombian business day,
+  # built from banrep.trm_daily_path by data/target.business_day_trm (open decision 1 resolved).
+  target: suameca_business_days
   date_column: date
   value_column: trm
+  # Normalized ceyp-9c7c TRM, one row per certification (written by normalize_download). Kept
+  # for the data audit and the cross-check against SUAMECA; no longer the model target.
+  normalized_path: 00-data/interim/trm_normalized.csv
   frequency: B
   source:
     endpoint: https://www.datos.gov.co/resource/ceyp-9c7c.json
@@ -53,6 +59,43 @@ regime_switching:
   scale: 100.0
   maxiter: 500
   refit_frequency: 10
+diagnostics:
+  # Descriptive statistical properties (notebook 03), computed on the train partition only.
+  acf_max_lag: 40
+  ljung_box_lags: [5, 10, 20, 40]
+  arch_lm_lags: [5, 10]
+  # GARCH(1,1) fits use garch.scale; mean_lags 0 = constant mean, 1 = AR(1) mean.
+  garch_distributions: [normal, t, skewt]
+  garch_mean_lags: [0, 1]
+  residual_lags: 10
+  # RiskMetrics EWMA (IGARCH without constant) and in-sample Value-at-Risk.
+  ewma_decay: 0.94
+  ewma_warmup: 20
+  var_level: 0.99
+  rolling_volatility_window: 20
+  trading_days_per_year: 252
+  ccf_max_lag: 10
+sequence:
+  # Direct multi-horizon deep-learning models (notebook 12, PyTorch). Inputs at origin t: the
+  # last `window` log returns divided by the EWMA volatility known before each return, their
+  # absolute value and the log EWMA volatility, plus the origin weekday. Target: cumulative log
+  # returns to t+1..t+10 divided by (one-step EWMA volatility at t) * sqrt(h).
+  seed: 2026
+  architectures: [mlp, cnn1d, lstm, gru]
+  windows: [20, 60]
+  hidden_sizes: [32, 64]
+  quantiles: [0.1, 0.5, 0.9]
+  ewma_decay: 0.94
+  ewma_warmup: 20
+  dropout: 0.1
+  learning_rate: 0.001
+  batch_size: 256
+  max_epochs: 200
+  patience: 15
+  gradient_clip: 1.0
+  # Early stopping uses train origins from this date on; earlier origins whose targets reach it
+  # are dropped (embargo), so the stopping set never overlaps the fitting set.
+  early_stopping_start: "2021-01-01"
 business:
   exposure_currency: USD
   base_currency: COP
@@ -69,7 +112,10 @@ fred:
   # comes from FRED_API_KEY in the environment or .env, never from this file.
   raw_dir: 00-data/raw/fred
   start_date: "2007-01-01"
-  series: [DFF, DGS3MO, DGS2, DGS10, T10YIE, DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS]
+  # DCOILWTICO, DTWEXEMEGS and NASDAQCOM added 2026-12-01. SP500 (FRED keeps only 10 years,
+  # from 2016-12) and BAMLH0A0HYM2 (3 years, from 2023-12) were tried and left out: no train history.
+  series: [DFF, DGS3MO, DGS2, DGS10, T10YIE, DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS,
+           DCOILWTICO, DTWEXEMEGS, NASDAQCOM]
   features_path: 00-data/processed/fred_features.csv
   # Availability. A value first seen in ALFRED on vintage date R is used from
   # R + use_delay_days (the decision is taken in the morning; FRED updates
@@ -80,7 +126,9 @@ fred:
   # observation weekday (Mon..Sun), the lag_quantile of first-release lags
   # plus use_delay_days.
   lag_quantile: 0.99
-  # Measured on 2026-11-09 (00-data/raw/fred/publication_lags.csv); rerun --lags
+  # Measured on 2026-11-09 and again on 2026-12-01 (00-data/raw/fred/publication_lags.csv; the
+  # first ten are unchanged). NASDAQCOM: median lag 0 but p99 75 days from a few odd vintages, so
+  # its values before 2014-05 (ALFRED tracking) are used 75 days late. Rerun --lags
   # and update after re-downloading.
   fallback_min_lag_days:
     DFF: [4, 4, 6, 6, 6, 6, 5]
@@ -93,8 +141,12 @@ fred:
     DCOILBRENTEU: [10, 11, 10, 9, 12, 10, 10]
     DEXMXUS: [9, 8, 7, 6, 5, 9, 9]
     DEXBZUS: [9, 8, 7, 6, 5, 9, 9]
+    DCOILWTICO: [10, 11, 10, 9, 9, 10, 10]
+    DTWEXEMEGS: [9, 8, 7, 6, 5, 9, 9]
+    NASDAQCOM: [73, 75, 74, 74, 73, 77, 77]
   # Values older than the largest fallback lag + stale_after_days are dropped.
   stale_after_days: 7
   # Changes: log returns for prices and indices, differences for rates.
-  log_return_series: [DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS]
+  log_return_series: [DTWEXBGS, VIXCLS, DCOILBRENTEU, DEXMXUS, DEXBZUS, DCOILWTICO, DTWEXEMEGS,
+                      NASDAQCOM]
   diff_series: [DFF, DGS3MO, DGS2, DGS10, T10YIE]
