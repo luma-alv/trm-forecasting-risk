@@ -8,6 +8,7 @@ data:
   statistical_predictions_path: 00-data/processed/predictions_statistical.csv
   volatility_predictions_path: 00-data/processed/predictions_volatility.csv
   deep_learning_predictions_path: 00-data/processed/predictions_deep_learning.csv
+  trajectory_predictions_path: 00-data/processed/predictions_trajectories.csv
   date_column: date
   value_column: trm
   # Normalized ceyp-9c7c TRM, one row per certification (written by normalize_download). Kept
@@ -102,6 +103,19 @@ sequence:
   # Early stopping uses train origins from this date on; earlier origins whose targets reach it
   # are dropped (embargo), so the stopping set never overlaps the fitting set.
   early_stopping_start: "2021-01-01"
+trajectories:
+  # Joint simulated paths over the next business days (notebook 1_3; scored in 1_5): random walk
+  # with bootstrapped returns, EWMA filtered historical simulation and GARCH(1,1) simulation
+  # (garch.refit_frequency, scale and maxiter). P(day d is the best day) comes from these paths.
+  methods: [bootstrap, ewma, garch]
+  n_paths: 2000
+  seed: 2026
+  ewma_decay: 0.94
+  warmup: 20
+  min_history: 60
+  # Smallest advantage that justifies waiting instead of settling on day 1, in the units of
+  # business/settlement.choose_settlement_day (chosen on validation).
+  min_edge: 0.0
 selection:
   # Feature selection on train only (notebook 1_4): fit 2008 .. early_stopping_start, score
   # early_stopping_start .. end of train. Candidates are driver changes (r_*, d_*) whose missing
