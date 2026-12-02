@@ -58,7 +58,10 @@ push_image() {
   local repository="$1" dockerfile="$2"
   local registry="${repository%%/*}"
   aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$registry"
-  docker build --platform linux/amd64 -f "$ROOT/$dockerfile" -t "$repository:$IMAGE_TAG" "$ROOT"
+  # a single-platform manifest without attestations: Lambda rejects the OCI index that
+  # buildx pushes by default (provenance and SBOM attestations)
+  docker build --platform linux/amd64 --provenance=false --sbom=false \
+    -f "$ROOT/$dockerfile" -t "$repository:$IMAGE_TAG" "$ROOT"
   docker push "$repository:$IMAGE_TAG"
 }
 
