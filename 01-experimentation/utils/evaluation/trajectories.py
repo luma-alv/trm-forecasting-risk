@@ -9,8 +9,10 @@ to that origin (``utils.models.trajectories``) and summarised per horizon:
   horizon instead of horizon 1 (``L1 - Lh`` for importers, ``Lh - L1`` for exporters);
 - quantiles and the median of the simulated level.
 
-The realised TRM (``actual``) is attached for scoring only; it never enters a simulation. Each
-origin draws from its own seed (``seed`` and the origin date), so results do not depend on the
+An optional ``drift`` (forecast log changes per origin, e.g. ``evaluate_momentum``) is added to
+the cumulative log returns of every path, so the paths keep their shape but are centred on that
+forecast instead of the origin level. The realised TRM (``actual``) is attached for scoring only;
+it never enters a simulation. Each origin draws from its own seed (``seed`` and the origin date), so results do not depend on the
 order or the subset of origins evaluated.
 """
 
@@ -46,6 +48,8 @@ def evaluate_trajectories(
     horizons: tuple[int, ...],
     quantiles: tuple[float, ...],
     partitions: tuple[str, ...] = ("validation",),
+    drift: dict[str, np.ndarray] | None = None,
+    model_name: str | None = None,
 ) -> pd.DataFrame:
     """One row per (origin, horizon) with best-day probabilities, benefits and level quantiles.
 
@@ -62,6 +66,10 @@ def evaluate_trajectories(
         The ``garch`` section (``scale``, ``maxiter``, ``refit_frequency``); used by ``garch``.
     horizons, quantiles, partitions:
         Horizons (business days), level quantiles and partitions to evaluate.
+    drift, model_name:
+        Forecast log changes for days ``1 .. max(horizons)`` per origin (ISO date), added to the
+        paths; origins without one get status ``no_drift``. ``model_name`` defaults to
+        ``paths_<method>``.
     """
     if method not in METHODS:
         raise ValueError(f"method must be one of {METHODS}")
@@ -86,13 +94,23 @@ def evaluate_trajectories(
             paths = _simulate(method, returns, recursion, settings, max_horizon, rng)
             if paths is None:
                 status = "no_garch_fit"
+            elif drift is not None:
+                shift = drift.get(origin_date)
+                if shift is None:
+                    status, paths = "no_drift", None
+                else:
+                    paths = paths + np.asarray(shift, dtype=float)[:max_horizon]
         lowest = highest = levels = None
         if paths is not None:
             lowest, highest = best_day_probabilities(paths)
             levels = origin_level * np.exp(paths)
         for row in group.to_dict("records"):
             day = int(row["horizon"]) - 1
-            summary = {"model": f"paths_{method}", "status": status, "origin_level": origin_level}
+            summary = {
+                "model": model_name or f"paths_{method}",
+                "status": status,
+                "origin_level": origin_level,
+            }
             if levels is not None:
                 summary |= {
                     "p_best_importer": lowest[day],

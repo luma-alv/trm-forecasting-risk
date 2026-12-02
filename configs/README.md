@@ -57,6 +57,18 @@ retornos logarítmicos acumulados a t+1..t+10 divididos por (volatilidad EWMA a 
 anteriores cuyos objetivos la alcanzan se descartan (embargo), así el conjunto de parada no se
 traslapa con el de ajuste.
 
+## `momentum`
+
+¿La tendencia reciente de la TRM continúa? (notebook 1_3; se prueba en 1_5). La señal es el
+retorno logarítmico diario promedio de los últimos `lookbacks` días hábiles, conocido en el origen.
+
+- `modes`: `trend` extrapola el ritmo reciente (cambio a h días = h × señal); `fitted` multiplica
+  la señal por una pendiente por horizonte, ajustada sin intercepto con los pares cuyo cambio ya
+  terminó en el origen (ventana expansiva, sin fuga).
+- `lookbacks`: ventanas de la señal en días hábiles. Modos × ventanas son las configuraciones que
+  se prueban en validación (8).
+- `min_pairs`: pares mínimos para estimar la pendiente de `fitted`; antes no hay pronóstico.
+
 ## `trajectories`
 
 Trayectorias conjuntas simuladas sobre los próximos días hábiles (notebook 1_3; se califican en 1_5):

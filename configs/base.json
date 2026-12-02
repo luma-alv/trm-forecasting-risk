@@ -181,6 +181,19 @@
     "gradient_clip": 1.0,
     "early_stopping_start": "2021-01-01"
   },
+  "momentum": {
+    "modes": [
+      "trend",
+      "fitted"
+    ],
+    "lookbacks": [
+      5,
+      10,
+      20,
+      60
+    ],
+    "min_pairs": 250
+  },
   "trajectories": {
     "methods": [
       "bootstrap",

@@ -219,6 +219,39 @@ wait everywhere and lose 8.2–8.6 COP/USD.
 - **Product implication.** Without a predictable mean, the value is risk measurement (ten-day
   ranges, P(best day)), not a recommendation to wait.
 
+## Momentum: does the recent trend carry on? (1_3 §7, 1_5)
+
+Asked after the app showed a flat expected TRM over ten days while the TRM had risen 5.5 % in
+two weeks. `models/momentum.py`, configuration `momentum`:
+
+- **Signal.** The mean daily log return of the last 5, 10, 20 or 60 business days, known at the
+  origin.
+- **`trend`.** The change to day h is h × signal: the recent pace continues unchanged.
+- **`fitted`.** One slope per horizon, without intercept, fitted on an expanding window of the
+  pairs whose h-day change had ended by the origin (no look-ahead), re-estimated at every
+  origin. Persistence is slope 0, so `fitted` nests it (Clark–West); `trend` has no free
+  parameter (Diebold–Mariano).
+
+Eight configurations were tried; the best of each mode went to 1_5. Validation, 4,835
+origin–horizon pairs (479 complete origins for the business rules), h = 1..10:
+
+- **Accuracy.** `trend` is worse than persistence at every lookback: MAE +5.1 % (60 days) to
+  +45 % (5 days). `fitted` ties: −0.05 % (60 days) to −0.6 %. Clark–West rejects in no horizon,
+  and the hit rate is 48.6–48.8 %.
+- **Carry at the end of train.** The fitted slope / h is 0.10–0.17 of the daily pace on day 1
+  and 0.06 or less by day 10: the trend fades within a couple of days.
+- **Point rule (argmin/argmax).**
+  - `fitted_60` earns +1.2 COP/USD for exporters and +7.6 for importers. The median is 0, and
+    the importer gain is the 2023–2024 fall that every model collects.
+  - `trend_60` loses on both sides: −10.5 COP/USD for exporters, −2.2 for importers.
+- **Paths re-centred on momentum** (EWMA shocks plus the forecast drift).
+  - `fitted_60` makes the rule wait at 17–18 % of the origins and lose 1.1–1.8 COP/USD.
+  - `trend_60` makes it wait at 40–57 % and lose 2.3–10.1 COP/USD.
+  - The trend paths' P(best day) is worse than the train calendar (Brier skill −0.9 % to
+    −1.3 %).
+- **Decision.** No change: the driftless EWMA paths stay in production. The recent trend is
+  shown in the app as context (insights), not projected into the forecast.
+
 ## Business-value evaluation (method)
 
 `business/evaluation.evaluate_business_value` selects, per origin and model, the horizon with the
