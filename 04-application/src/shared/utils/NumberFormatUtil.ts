@@ -27,6 +27,15 @@ export default class NumberFormatUtil {
     return `${sign}${NumberFormatUtil.formatCopMillions(Math.abs(value))}`;
   }
 
+  public static formatSignedCopCompact(value: number): string {
+    // millions from a million on (+$ 1,1 M), whole pesos below it (−$ 12.042), never "$ 0 M"
+    if (Math.abs(value) >= 1_000_000) {
+      return NumberFormatUtil.formatSignedCopMillions(value);
+    }
+    const sign = value >= 0 ? '+' : '−';
+    return `${sign}${NumberFormatUtil.formatCop(Math.abs(value))}`;
+  }
+
   public static formatTrm(value: number): string {
     // formats 3490.6 to 3.490,60 (COP per USD, two decimals as the official TRM)
     return new Intl.NumberFormat(LOCALE, {

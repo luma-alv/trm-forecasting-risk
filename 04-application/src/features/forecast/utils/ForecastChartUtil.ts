@@ -41,6 +41,11 @@ export default class ForecastChartUtil {
   }
 
   // public static methods
+  // the axis keeps "Día 3" of a "Día 3 · jue, 3 de dic" label; the tooltip keeps the full label
+  public static shortDayTick(label: string): string {
+    return label.split(' · ')[0] ?? label;
+  }
+
   public static above(range: [number, number], cut: number): Range {
     // the part of a range above the cut (null when the range is all below it)
     return range[1] > cut ? [Math.max(range[0], cut), range[1]] : null;

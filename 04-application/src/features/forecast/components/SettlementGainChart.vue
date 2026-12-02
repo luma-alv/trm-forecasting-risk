@@ -102,7 +102,16 @@ function draw() {
         },
       },
       scales: {
-        x: { grid: { display: false }, ticks: { maxRotation: 45 } },
+        x: {
+          grid: { display: false },
+          ticks: {
+            maxRotation: 0,
+            autoSkip: true,
+            callback(value) {
+              return ForecastChartUtil.shortDayTick(this.getLabelForValue(Number(value)));
+            },
+          },
+        },
         y: {
           ticks: { callback: (value) => NumberFormatUtil.formatCopMillions(Number(value)) },
         },

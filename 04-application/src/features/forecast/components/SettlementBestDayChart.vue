@@ -5,7 +5,10 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 
 // internal application code imports
 import type SettlementInterface from '@/features/forecast/interfaces/SettlementInterface.js';
-import { COLOR_LIGHT, COLOR_UP } from '@/features/forecast/utils/ForecastChartUtil.js';
+import ForecastChartUtil, {
+  COLOR_LIGHT,
+  COLOR_UP,
+} from '@/features/forecast/utils/ForecastChartUtil.js';
 import DateFormatUtil from '@/shared/utils/DateFormatUtil.js';
 import NumberFormatUtil from '@/shared/utils/NumberFormatUtil.js';
 
@@ -71,7 +74,16 @@ function draw() {
         },
       },
       scales: {
-        x: { grid: { display: false }, ticks: { maxRotation: 45 } },
+        x: {
+          grid: { display: false },
+          ticks: {
+            maxRotation: 0,
+            autoSkip: true,
+            callback(value) {
+              return ForecastChartUtil.shortDayTick(this.getLabelForValue(Number(value)));
+            },
+          },
+        },
         y: {
           beginAtZero: true,
           ticks: { callback: (value) => NumberFormatUtil.formatProbability(Number(value)) },

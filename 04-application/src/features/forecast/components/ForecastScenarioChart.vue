@@ -80,7 +80,16 @@ function draw() {
       events: [],
       plugins: { legend: { display: false }, tooltip: { enabled: false } },
       scales: {
-        x: { grid: { display: false }, ticks: { maxRotation: 45, autoSkip: true } },
+        x: {
+          grid: { display: false },
+          ticks: {
+            maxRotation: 0,
+            autoSkip: true,
+            callback(value) {
+              return ForecastChartUtil.shortDayTick(this.getLabelForValue(Number(value)));
+            },
+          },
+        },
         y: { ticks: { callback: (value) => NumberFormatUtil.formatNumber(Number(value), 0) } },
       },
     },

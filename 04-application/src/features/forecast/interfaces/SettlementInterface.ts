@@ -23,6 +23,18 @@ export type SettlementDay = {
   p_beats_forward: number | null;
 };
 
+// one way to settle the whole amount, against settling at today's TRM (positive: better for the client)
+export type SettlementStrategy = {
+  // day_1, split, wait or forward
+  key: string;
+  horizon: number;
+  expected_cop: number;
+  expected_gain_cop: number;
+  gain_low_cop: number;
+  gain_high_cop: number;
+  p_gain: number;
+};
+
 // main interface
 export default interface SettlementInterface {
   operation: string;
@@ -35,4 +47,5 @@ export default interface SettlementInterface {
   recommended_date: string;
   max_expected_gain_cop: number;
   days: SettlementDay[];
+  strategies: SettlementStrategy[];
 }

@@ -14,18 +14,18 @@ lo que devuelve la API.
 
 - **Inicio** (`/`): qué hace la aplicación.
 - **Planear operación** (`/pronostico/`): el cliente elige importación o exportación, el monto en
-  USD y cuántos días hábiles puede esperar. Ve:
-  - el día recomendado;
-  - escenarios simulados (verdes si el dólar termina más caro, rojos si termina más barato);
-  - velas del rango probable de la TRM por día;
-  - la probabilidad de que cada día sea el mejor;
-  - cuánto puede ganar o perder si espera, con la tabla día a día;
-  - el forward indicativo: lo que puede fijar hoy por día (puntos sobre las velas y columna de la
-    tabla), con las tasas que lo producen;
-  - un precio objetivo: la probabilidad de que la TRM lo toque en la ventana, día a día, y el
-    resultado frente a liquidar hoy (`/api/target`);
-  - el contexto del mercado (TRM, petróleo, Nasdaq, monedas de la región) y las velas semanales de
-    las últimas semanas.
+  USD y cuántos días hábiles puede esperar. Es un tablero:
+  - **Indicadores:** TRM de hoy, rango a N días, forward a N días, volatilidad y probabilidad de
+    que suba o baje.
+  - **Gráfico principal:** velas del rango probable de la TRM por día, con el forward (puntos).
+  - **Panel de decisión:** el día recomendado y las estrategias comparadas frente a pagar o
+    recibir hoy (liquidar mañana, fraccionar, esperar al último día, forward y orden a precio
+    objetivo): ganancia esperada, peor y mejor caso (5 % y 95 %) y probabilidad de ganar. Viene
+    de `strategies` en `/api/settlement` y de `/api/target`.
+  - **Paneles:** escenarios simulados, probabilidad de que cada día sea el mejor, riesgo de
+    esperar, precio objetivo, mercado hoy (petróleo, Nasdaq, monedas de la región) e historia
+    semanal.
+  - **Detalle día a día:** tabla plegable con TRM esperada, rango y forward.
 
 ## Estructura
 
