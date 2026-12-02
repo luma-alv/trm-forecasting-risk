@@ -1,6 +1,0 @@
-[project]
-name = "trm-application"
-version = "0.1.0"
-description = "Streamlit dashboard; talks to 03-serving over HTTP, imports no project package."
-requires-python = ">=3.10"
-dependencies = ["streamlit>=1.25", "httpx>=0.25", "pandas>=2.2"]

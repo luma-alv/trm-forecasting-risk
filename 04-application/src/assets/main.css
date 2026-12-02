@@ -1,0 +1,177 @@
+#app {
+  min-height: 100vh;
+  font-weight: normal;
+}
+
+/* design system: Labsoft's (labsoft-gait/.claude/rules/frontend/design-system.md) */
+
+.app-card {
+  border: 0;
+  border-radius: var(--bs-border-radius-xl);
+  box-shadow: var(--bs-box-shadow-sm);
+  background-color: var(--bs-body-bg);
+}
+
+.app-link {
+  color: var(--bs-body-color);
+  text-decoration: underline;
+  text-decoration-color: rgba(var(--bs-secondary-rgb), 0.45);
+  text-underline-offset: 3px;
+}
+
+.app-link:hover,
+.app-link:focus-visible {
+  color: var(--bs-body-color);
+  text-decoration-color: currentColor;
+}
+
+.header-cell {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+}
+
+.required-mark {
+  color: var(--bs-danger);
+}
+
+.hover-bg-light:hover {
+  background-color: var(--bs-light) !important;
+  color: var(--bs-dark) !important;
+}
+
+.tracking-tight {
+  letter-spacing: -0.025em;
+}
+
+/* a key figure: small uppercase label over a large number */
+.stat-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+}
+
+.stat-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--bs-body-color);
+}
+
+.chart-box {
+  position: relative;
+  height: 320px;
+}
+
+/* Pulso TRM: green when the dollar goes up (or the client gains), red when it goes down (or the
+   client loses), and a teal brand color for the main actions */
+:root {
+  --trm-up: #16a34a;
+  --trm-up-subtle: #dcfce7;
+  --trm-down: #dc2626;
+  --trm-down-subtle: #fee2e2;
+  --trm-alert: #b45309;
+  --trm-alert-subtle: #fef3c7;
+  --trm-brand: #0f766e;
+  --trm-brand-dark: #115e59;
+}
+
+.text-up {
+  color: var(--trm-up) !important;
+}
+
+.text-down {
+  color: var(--trm-down) !important;
+}
+
+.bg-brand-gradient {
+  background: linear-gradient(135deg, var(--trm-brand-dark), var(--trm-up));
+  color: #fff;
+}
+
+.btn-brand {
+  --bs-btn-color: #fff;
+  --bs-btn-bg: var(--trm-brand);
+  --bs-btn-border-color: var(--trm-brand);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--trm-brand-dark);
+  --bs-btn-hover-border-color: var(--trm-brand-dark);
+  --bs-btn-active-bg: var(--trm-brand-dark);
+  --bs-btn-disabled-bg: var(--trm-brand);
+  --bs-btn-disabled-border-color: var(--trm-brand);
+}
+
+/* a short colored fact: icon, label, big value and one line of meaning */
+.insight-tile {
+  border-radius: var(--bs-border-radius-lg);
+  padding: 0.85rem 1rem;
+  background-color: var(--bs-tertiary-bg);
+  border-left: 4px solid var(--bs-secondary-border-subtle);
+}
+
+.insight-tile.tone-up {
+  background-color: var(--trm-up-subtle);
+  border-left-color: var(--trm-up);
+}
+
+.insight-tile.tone-down {
+  background-color: var(--trm-down-subtle);
+  border-left-color: var(--trm-down);
+}
+
+.insight-tile.tone-alert {
+  background-color: var(--trm-alert-subtle);
+  border-left-color: var(--trm-alert);
+}
+
+.insight-value {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.tone-up .insight-value {
+  color: var(--trm-up);
+}
+
+.tone-down .insight-value {
+  color: var(--trm-down);
+}
+
+.tone-alert .insight-value {
+  color: var(--trm-alert);
+}
+
+/* share of scenarios where the dollar goes up (green) or down (red) */
+.split-bar {
+  display: flex;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.split-bar > span:first-child {
+  background-color: var(--trm-up);
+}
+
+.split-bar > span:last-child {
+  background-color: var(--trm-down);
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 0.35rem;
+}
+
+.legend-up {
+  background-color: var(--trm-up);
+}
+
+.legend-down {
+  background-color: var(--trm-down);
+}
