@@ -1,0 +1,37 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(**/.env)",
+      "Edit(./.env)",
+      "Edit(**/.env)",
+      "Edit(./00-data/raw/**)",
+      "Bash(cat .env)",
+      "Bash(cat ./.env)",
+      "Bash(cat *.env)",
+      "Bash(type .env)",
+      "Bash(more .env)",
+      "Bash(less .env)",
+      "Bash(head *.env)",
+      "Bash(tail *.env)",
+      "Bash(grep * .env)",
+      "Bash(source .env)",
+      "Bash(env)",
+      "Bash(printenv)",
+      "Bash(printenv *)",
+      "PowerShell(Get-Content .env)",
+      "PowerShell(Get-Content ./.env)",
+      "PowerShell(Get-Content *.env*)",
+      "PowerShell(cat .env)",
+      "PowerShell(type .env)",
+      "PowerShell(gc .env)",
+      "PowerShell(Select-String * .env)",
+      "PowerShell(Get-ChildItem env:*)",
+      "PowerShell(dir env:*)",
+      "PowerShell(ls env:*)"
+    ],
+    "ask": [
+      "Edit(./configs/base.json)"
+    ]
+  }
+}

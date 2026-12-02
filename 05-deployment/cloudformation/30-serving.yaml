@@ -1,0 +1,350 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Pulso TRM serving: the Vue app as static files in a private S3 bucket and the FastAPI service
+  as a Lambda container behind an HTTP API, both under one CloudFront distribution (/ -> app,
+  /api/* -> API), so the browser sees a single HTTPS origin and no CORS. The API only reads the
+  forecast the daily pipeline published (precomputed-result pattern); it never touches sources.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      Serverless serving costs nothing while idle (course credits) and keeps the same images as
+      docker-compose: Lambda Web Adapter runs uvicorn unchanged. CloudFront is global (allowed in
+      us-east-1); Lambda and API Gateway stay in the project Region.
+    must:
+      - The API reads only predictions/latest/ in the data lake (read-only role).
+      - The web bucket stays private; only this distribution (OAC) may read it.
+
+Parameters:
+  Project:
+    Type: String
+    Default: trm
+    AllowedPattern: "^[a-z][a-z0-9]{1,11}$"
+    Description: Short lowercase project prefix (same as the foundation stack).
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: Deployment environment.
+  ApiImageTag:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9._-]{1,128}$"
+    Description: Tag (git SHA) of the API image in the foundation ECR repository.
+  ApiThrottleRate:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Steady-state requests per second the HTTP API accepts (cost and abuse guard).
+  ApiThrottleBurst:
+    Type: Number
+    Default: 40
+    MinValue: 1
+    Description: Burst of requests the HTTP API accepts.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90, 180, 365]
+    Description: Retention of the API logs.
+
+Resources:
+  # ---------------------------------------------------------------- web app
+  WebBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Built files of 04-application (npm run build); CI syncs them and invalidates the cache.
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LoggingConfiguration:
+        DestinationBucketName:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-AccessLogsBucketName"
+        LogFilePrefix: web/
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-builds
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontOac
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${WebBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt WebBucket.Arn
+              - !Sub "${WebBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ---------------------------------------------------------------- API
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/${Project}/${Environment}/api"
+      RetentionInDays: !Ref LogRetentionDays
+
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/${Project}/${Environment}/api-access"
+      RetentionInDays: !Ref LogRetentionDays
+
+  ApiFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: read-published-forecast
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadLatestForecast
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub
+                  - "${LakeArn}/predictions/latest/*"
+                  - LakeArn:
+                      Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+              # without ListBucket a missing key answers 403 instead of 404, and the API
+              # could not tell "no forecast yet" (503) from a real error
+              - Sid: ListLatestForecast
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+                Condition:
+                  StringLike:
+                    s3:prefix: predictions/latest/*
+              - Sid: WriteLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${ApiLogGroup.Arn}:*"
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          03-serving image with the Lambda Web Adapter extension; it reads the published forecast
+          from S3 and caches it in memory until its ETag changes.
+    Properties:
+      Description: Pulso TRM API (FastAPI behind Lambda Web Adapter)
+      PackageType: Image
+      Code:
+        ImageUri: !Sub
+          - "${RepositoryUri}:${ApiImageTag}"
+          - RepositoryUri:
+              Fn::ImportValue: !Sub "${Project}-${Environment}-ApiRepositoryUri"
+      Role: !GetAtt ApiFunctionRole.Arn
+      Architectures: [x86_64]
+      MemorySize: 1024
+      Timeout: 15
+      LoggingConfig:
+        LogGroup: !Ref ApiLogGroup
+        LogFormat: Text
+      Environment:
+        Variables:
+          TRM_ENVIRONMENT: !Ref Environment
+          TRM_STORAGE: s3
+          TRM_DATA_BUCKET:
+            Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketName"
+          AWS_LWA_PORT: "8000"
+          AWS_LWA_READINESS_CHECK_PATH: /api/health
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${Project}-${Environment}-api"
+      Description: Pulso TRM HTTP API (reached through CloudFront under /api/*)
+      ProtocolType: HTTP
+
+  ApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApiFunction.Arn
+      PayloadFormatVersion: "2.0"
+      TimeoutInMillis: 15000
+
+  ApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: ANY /api/{proxy+}
+      Target: !Sub "integrations/${ApiIntegration}"
+
+  ApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: !Ref ApiThrottleRate
+        ThrottlingBurstLimit: !Ref ApiThrottleBurst
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId","ip":"$context.identity.sourceIp",
+          "time":"$context.requestTime","route":"$context.routeKey","status":"$context.status",
+          "latencyMs":"$context.responseLatency","error":"$context.integrationErrorMessage"}
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/api/*"
+
+  # ---------------------------------------------------------------- CDN
+  WebOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${Project}-${Environment}-web"
+        Description: CloudFront reads the private web bucket.
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SpaRewriteFunction:
+    Type: AWS::CloudFront::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Vue history routes (/pronostico/) have no file; they get index.html. Done per behavior
+          instead of custom error pages so API errors are never rewritten to HTML.
+    Properties:
+      Name: !Sub "${Project}-${Environment}-spa-rewrite"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Serve index.html for app routes without a file extension
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var last = request.uri.split('/').pop();
+          if (last.indexOf('.') === -1) {
+            request.uri = '/index.html';
+          }
+          return request;
+        }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Sub "Pulso TRM ${Environment}"
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        DefaultRootObject: index.html
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: api
+            DomainName: !Sub "${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          AllowedMethods: [GET, HEAD]
+          # managed CachingOptimized and SecurityHeadersPolicy
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SpaRewriteFunction.FunctionARN
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            # managed CachingDisabled, AllViewerExceptHostHeader and SecurityHeadersPolicy
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+Outputs:
+  AppUrl:
+    Description: Public URL of Pulso TRM.
+    Value: !Sub "https://${Distribution.DomainName}"
+  DistributionId:
+    Description: CloudFront distribution (CI invalidates it after a web deploy).
+    Value: !Ref Distribution
+    Export:
+      Name: !Sub "${Project}-${Environment}-DistributionId"
+  WebBucketName:
+    Description: Bucket that receives the built web app.
+    Value: !Ref WebBucket
+    Export:
+      Name: !Sub "${Project}-${Environment}-WebBucketName"
+  ApiFunctionName:
+    Description: Lambda function of the API (alarms watch its errors).
+    Value: !Ref ApiFunction
+    Export:
+      Name: !Sub "${Project}-${Environment}-ApiFunctionName"
+  HttpApiId:
+    Description: HTTP API id.
+    Value: !Ref HttpApi
+    Export:
+      Name: !Sub "${Project}-${Environment}-HttpApiId"

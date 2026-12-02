@@ -1,0 +1,440 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Pulso TRM foundation: the S3 data lake (raw, curated, features, predictions, monitoring),
+  the ML artifacts bucket (training snapshots, model registry), the access-logs bucket, ECR
+  repositories for the pipeline and API images, the encrypted alerts topic and the Glue/Athena
+  catalog. Every other stack imports from this one. Stateful resources are retained on delete.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      One stack owns everything that holds data or images, so the compute and serving stacks can
+      be torn down and rebuilt without losing history (course principle: raw is immutable).
+    must:
+      - Never delete or rename the data lake prefixes; pipelines and Glue tables depend on them.
+      - Exports are imported by the network-free stacks 20, 30, 40 and 50; check list-imports first.
+
+Parameters:
+  Project:
+    Type: String
+    Default: trm
+    AllowedPattern: "^[a-z][a-z0-9]{1,11}$"
+    Description: Short lowercase project prefix used in names, exports and SSM paths.
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: Deployment environment.
+  AlertEmail:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: Optional e-mail subscribed to pipeline and model alerts (confirm the e-mail AWS sends).
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  # ---------------------------------------------------------------- logs
+  AccessLogsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Server access logs of the data and web buckets (who read or wrote what, for audits).
+        must:
+          - SSE-S3 only; S3 server access logging cannot deliver to SSE-KMS buckets.
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-access-logs
+            Status: Enabled
+            ExpirationInDays: 365
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  AccessLogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AccessLogsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowS3ServerAccessLogs
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${AccessLogsBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt AccessLogsBucket.Arn
+              - !Sub "${AccessLogsBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ---------------------------------------------------------------- data lake
+  DataLakeBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Medallion-style lake of the course (Raw -> Curated -> Features) plus predictions and
+          monitoring. Versioning keeps every overwritten object, so a training snapshot can pin
+          the exact object versions it read (reproducibility).
+        must:
+          - Layout is documented in 05-deployment/README.md; pipelines write only under it.
+          - raw/ is append-only by convention (run_id partitions); never rewrite raw objects.
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status: Enabled
+      LoggingConfiguration:
+        DestinationBucketName: !Ref AccessLogsBucket
+        LogFilePrefix: datalake/
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 180
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          - Id: expire-staging-predictions
+            Status: Enabled
+            Prefix: predictions/staging/
+            ExpirationInDays: 30
+          - Id: expire-athena-results
+            Status: Enabled
+            Prefix: _athena/
+            ExpirationInDays: 7
+
+  DataLakeBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataLakeBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt DataLakeBucket.Arn
+              - !Sub "${DataLakeBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          # raw is the evidence of what each source returned; only the account root may delete it
+          - Sid: DenyRawDelete
+            Effect: Deny
+            Principal: "*"
+            Action: s3:DeleteObject
+            Resource: !Sub "${DataLakeBucket.Arn}/raw/*"
+            Condition:
+              StringNotLike:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+
+  # ---------------------------------------------------------------- ML artifacts
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Training snapshots, model versions, evaluation reports and the packaged CloudFormation
+          templates. Kept apart from the lake so model access can be granted without data access.
+        must:
+          - models/ versions are immutable; promotion only moves the SSM champion pointer.
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status: Enabled
+      LoggingConfiguration:
+        DestinationBucketName: !Ref AccessLogsBucket
+        LogFilePrefix: artifacts/
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 365
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          - Id: expire-packaged-templates
+            Status: Enabled
+            Prefix: cfn/
+            ExpirationInDays: 90
+
+  ArtifactsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt ArtifactsBucket.Arn
+              - !Sub "${ArtifactsBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ---------------------------------------------------------------- container images
+  PipelineRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Image of 02-industrialization; every pipeline step runs it with a different command.
+        must:
+          - Tags are immutable git SHAs so a run can be traced to the exact code.
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [{"rulePriority": 1, "description": "keep the last 20 images",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 20},
+            "action": {"type": "expire"}}]}
+
+  ApiRepository:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Image of 03-serving run by Lambda (Lambda Web Adapter in front of FastAPI).
+    Properties:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules": [{"rulePriority": 1, "description": "keep the last 20 images",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 20},
+            "action": {"type": "expire"}}]}
+
+  # ---------------------------------------------------------------- alerts
+  AlertsKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          SNS topics are not encrypted by default, and the AWS-managed aws/sns key cannot be used
+          by EventBridge or CloudWatch alarms; a customer key (about 1 USD/month) allows both.
+    Properties:
+      Description: !Sub "${Project}-${Environment} alerts topic encryption"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: kms:*
+            Resource: "*"
+          - Sid: AllowAlertPublishers
+            Effect: Allow
+            Principal:
+              Service:
+                - events.amazonaws.com
+                - cloudwatch.amazonaws.com
+            Action:
+              - kms:Decrypt
+              - kms:GenerateDataKey*
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: !Sub "Pulso TRM ${Environment} alerts"
+      KmsMasterKeyId: !Ref AlertsKey
+
+  AlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowEventsAndAlarms
+            Effect: Allow
+            Principal:
+              Service:
+                - events.amazonaws.com
+                - cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertsTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  AlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # ---------------------------------------------------------------- catalog
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Catalog of curated, features, predictions and monitoring tables for Athena (SQL audits).
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Sub "${Project}_${Environment}"
+        Description: Pulso TRM curated, features, predictions and monitoring tables.
+
+  AthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Enforced result location and a per-query scan cap so ad-hoc SQL stays cheap.
+    Properties:
+      Name: !Sub "${Project}-${Environment}"
+      Description: Pulso TRM analysis queries.
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+        BytesScannedCutoffPerQuery: 1073741824
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${DataLakeBucket}/_athena/"
+          EncryptionConfiguration:
+            EncryptionOption: SSE_S3
+
+Outputs:
+  DataLakeBucketName:
+    Description: Data lake bucket (raw, curated, features, predictions, monitoring).
+    Value: !Ref DataLakeBucket
+    Export:
+      Name: !Sub "${Project}-${Environment}-DataLakeBucketName"
+  DataLakeBucketArn:
+    Description: Data lake bucket ARN.
+    Value: !GetAtt DataLakeBucket.Arn
+    Export:
+      Name: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+  ArtifactsBucketName:
+    Description: ML artifacts bucket (snapshots, models, registry, packaged templates).
+    Value: !Ref ArtifactsBucket
+    Export:
+      Name: !Sub "${Project}-${Environment}-ArtifactsBucketName"
+  ArtifactsBucketArn:
+    Description: ML artifacts bucket ARN.
+    Value: !GetAtt ArtifactsBucket.Arn
+    Export:
+      Name: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+  AccessLogsBucketName:
+    Description: Server access logs bucket.
+    Value: !Ref AccessLogsBucket
+    Export:
+      Name: !Sub "${Project}-${Environment}-AccessLogsBucketName"
+  PipelineRepositoryUri:
+    Description: ECR repository of the pipeline image.
+    Value: !GetAtt PipelineRepository.RepositoryUri
+    Export:
+      Name: !Sub "${Project}-${Environment}-PipelineRepositoryUri"
+  PipelineRepositoryArn:
+    Description: ECR repository ARN of the pipeline image.
+    Value: !GetAtt PipelineRepository.Arn
+    Export:
+      Name: !Sub "${Project}-${Environment}-PipelineRepositoryArn"
+  ApiRepositoryUri:
+    Description: ECR repository of the API image.
+    Value: !GetAtt ApiRepository.RepositoryUri
+    Export:
+      Name: !Sub "${Project}-${Environment}-ApiRepositoryUri"
+  ApiRepositoryArn:
+    Description: ECR repository ARN of the API image.
+    Value: !GetAtt ApiRepository.Arn
+    Export:
+      Name: !Sub "${Project}-${Environment}-ApiRepositoryArn"
+  AlertsTopicArn:
+    Description: SNS topic for pipeline, model and API alerts.
+    Value: !Ref AlertsTopic
+    Export:
+      Name: !Sub "${Project}-${Environment}-AlertsTopicArn"
+  AlertsKeyArn:
+    Description: KMS key of the alerts topic (publishers need kms:GenerateDataKey on it).
+    Value: !GetAtt AlertsKey.Arn
+    Export:
+      Name: !Sub "${Project}-${Environment}-AlertsKeyArn"
+  GlueDatabaseName:
+    Description: Glue database of the lake tables.
+    Value: !Ref GlueDatabase
+    Export:
+      Name: !Sub "${Project}-${Environment}-GlueDatabaseName"
+  AthenaWorkGroupName:
+    Description: Athena workgroup for analysis queries.
+    Value: !Ref AthenaWorkGroup

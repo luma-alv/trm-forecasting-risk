@@ -1,0 +1,15 @@
+# Build context of the Python images (the repo root). Secrets and data never enter an image:
+# .env reaches the batch at runtime through docker-compose, 00-data through a volume.
+.env
+.env.*
+.git
+.venv
+**/__pycache__
+**/*.egg-info
+.ruff_cache
+00-data
+01-experimentation/notebooks
+01-experimentation/mlruns
+01-experimentation/reports
+04-application
+docs

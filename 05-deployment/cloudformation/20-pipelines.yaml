@@ -1,0 +1,1141 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Pulso TRM pipelines. EventBridge Scheduler decides WHEN, Step Functions decides IN WHAT ORDER,
+  ECS Fargate tasks (the 02-industrialization image) do the work and S3 is WHERE. Two state
+  machines: the daily inference pipeline (ingest -> validate -> curate -> features -> predict ->
+  validate -> publish -> catalog -> monitor) and the continuous-training pipeline (snapshot ->
+  train -> evaluate -> gate -> promote via the SSM champion pointer).
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      Separates scheduling, orchestration and processing (SI7002 DataOps lecture) and reuses the
+      existing Docker image instead of rewriting the pandas pipeline for Glue/Spark: the data is a
+      few MB per day, so Spark would add cost without benefit.
+    must:
+      - Watermarks advance only in the publish step, after validation (never on ingest).
+      - A failed TRM ingest fails the run; FRED or SUAMECA failures only degrade it (as today).
+      - The image tag must be an immutable git SHA pushed to the foundation ECR repository.
+
+Parameters:
+  Project:
+    Type: String
+    Default: trm
+    AllowedPattern: "^[a-z][a-z0-9]{1,11}$"
+    Description: Short lowercase project prefix (same as the foundation stack).
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: Deployment environment.
+  ImageTag:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9._-]{1,128}$"
+    Description: Tag (git SHA) of the pipeline image in the foundation ECR repository.
+  DailyScheduleExpression:
+    Type: String
+    Default: cron(0 6 * * ? *)
+    Description: When the daily inference pipeline runs (time zone America/Bogota).
+  TrainingScheduleExpression:
+    Type: String
+    Default: cron(0 3 ? * SUN#1 *)
+    Description: When the continuous-training pipeline runs (first Sunday of each month, Bogota).
+  SchedulesState:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+    Description: Turn both schedules off to stop spending without deleting the stack.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 60, 90, 180, 365]
+    Description: Retention of the pipeline and state machine logs.
+
+Resources:
+  # ---------------------------------------------------------------- logs
+  TaskLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/${Project}/${Environment}/pipeline-tasks"
+      RetentionInDays: !Ref LogRetentionDays
+
+  StateMachineLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/${Project}/${Environment}/state-machines"
+      RetentionInDays: !Ref LogRetentionDays
+
+  # ---------------------------------------------------------------- IAM
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Used by ECS (not the code) to pull the image, write logs and inject FRED_API_KEY.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+      Policies:
+        - PolicyName: read-pipeline-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Project}/${Environment}/secrets/*"
+
+  PipelineTaskRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: What the pipeline code may do - read and write the lake, read models, keep watermarks.
+        must:
+          - No s3:DeleteObject; reruns overwrite deterministic keys instead (idempotency).
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: pipeline-data-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListBuckets
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  - Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+                  - Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+              - Sid: ReadWriteLake
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                Resource: !Sub
+                  - "${LakeArn}/*"
+                  - LakeArn:
+                      Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+              - Sid: ReadModels
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource: !Sub
+                  - "${ArtifactsArn}/models/*"
+                  - ArtifactsArn:
+                      Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+              - Sid: Watermarks
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:PutParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Project}/${Environment}/watermarks/*"
+              - Sid: ReadChampion
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Project}/${Environment}/model/*"
+              - Sid: PipelineMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringLike:
+                    cloudwatch:namespace: "TRM/*"
+
+  TrainingTaskRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Training reads the lake and writes snapshots and candidate models, never the champion.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: training-data-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListBuckets
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  - Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+                  - Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+              - Sid: ReadLake
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource: !Sub
+                  - "${LakeArn}/*"
+                  - LakeArn:
+                      Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+              - Sid: ReadWriteArtifacts
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                Resource:
+                  - !Sub
+                    - "${ArtifactsArn}/datasets/*"
+                    - ArtifactsArn:
+                        Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+                  - !Sub
+                    - "${ArtifactsArn}/models/*"
+                    - ArtifactsArn:
+                        Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+                  - !Sub
+                    - "${ArtifactsArn}/registry/*"
+                    - ArtifactsArn:
+                        Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+              - Sid: ReadChampion
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Project}/${Environment}/model/*"
+              - Sid: TrainingMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringLike:
+                    cloudwatch:namespace: "TRM/*"
+
+  CrawlerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSGlueServiceRole"
+      Policies:
+        - PolicyName: read-catalogued-prefixes
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub
+                    - "${LakeArn}/curated/*"
+                    - LakeArn:
+                        Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+                  - !Sub
+                    - "${LakeArn}/features/*"
+                    - LakeArn:
+                        Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+                  - !Sub
+                    - "${LakeArn}/predictions/history/*"
+                    - LakeArn:
+                        Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+                  - !Sub
+                    - "${LakeArn}/monitoring/*"
+                    - LakeArn:
+                        Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketArn"
+
+  StateMachineRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          The orchestrator starts tasks, reads the evaluation decision and moves the champion
+          pointer. Promotion lives here (not in a task) so it is visible in the execution history.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: orchestrate-pipelines
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RunTasks
+                Effect: Allow
+                Action: ecs:RunTask
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Project}-${Environment}-pipeline:*"
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Project}-${Environment}-training:*"
+              - Sid: TrackTasks
+                Effect: Allow
+                Action:
+                  - ecs:StopTask
+                  - ecs:DescribeTasks
+                Resource: "*"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !GetAtt Cluster.Arn
+              - Sid: PassTaskRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt TaskExecutionRole.Arn
+                  - !GetAtt PipelineTaskRole.Arn
+                  - !GetAtt TrainingTaskRole.Arn
+              - Sid: SyncIntegrationRule
+                Effect: Allow
+                Action:
+                  - events:PutTargets
+                  - events:PutRule
+                  - events:DescribeRule
+                Resource: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/StepFunctionsGetEventsForECSTaskRule"
+              - Sid: Catalog
+                Effect: Allow
+                Action: glue:StartCrawler
+                Resource: !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:crawler/${Crawler}"
+              - Sid: ReadDecision
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub
+                  - "${ArtifactsArn}/registry/candidates/*"
+                  - ArtifactsArn:
+                      Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketArn"
+              - Sid: ChampionPointer
+                Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:PutParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Project}/${Environment}/model/*"
+              - Sid: Notify
+                Effect: Allow
+                Action: sns:Publish
+                Resource:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+              - Sid: NotifyEncrypted
+                Effect: Allow
+                Action:
+                  - kms:GenerateDataKey*
+                  - kms:Decrypt
+                Resource:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsKeyArn"
+              - Sid: ExecutionLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                  - logs:DescribeLogGroups
+                Resource: "*"
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: start-pipelines
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: states:StartExecution
+                Resource:
+                  - !Ref DailyPipeline
+                  - !Ref TrainingPipeline
+
+  # ---------------------------------------------------------------- compute
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterSettings:
+        - Name: containerInsights
+          Value: disabled
+      CapacityProviders: [FARGATE, FARGATE_SPOT]
+
+  PipelineTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          One task definition for every daily step; Step Functions overrides the command
+          (python -m trm_forecast.pipeline.steps <step> ...). 0.5 vCPU / 1 GB covers 2,000 paths.
+    Properties:
+      Family: !Sub "${Project}-${Environment}-pipeline"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "512"
+      Memory: "1024"
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: X86_64
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt PipelineTaskRole.Arn
+      ContainerDefinitions:
+        - Name: pipeline
+          Image: !Sub
+            - "${RepositoryUri}:${ImageTag}"
+            - RepositoryUri:
+                Fn::ImportValue: !Sub "${Project}-${Environment}-PipelineRepositoryUri"
+          Essential: true
+          Command: [python, -m, trm_forecast.pipeline.steps, --help]
+          Environment:
+            - Name: TRM_ENVIRONMENT
+              Value: !Ref Environment
+            - Name: TRM_STORAGE
+              Value: s3
+            - Name: TRM_DATA_BUCKET
+              Value:
+                Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketName"
+            - Name: TRM_ARTIFACTS_BUCKET
+              Value:
+                Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketName"
+            - Name: TRM_SSM_PREFIX
+              Value: !Sub "/${Project}/${Environment}"
+            - Name: TRM_IMAGE_TAG
+              Value: !Ref ImageTag
+          Secrets:
+            - Name: FRED_API_KEY
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Project}/${Environment}/secrets/fred-api-key"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TaskLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: pipeline
+
+  TrainingTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Same image as the daily tasks; twice their size for the walk-forward evaluation (about 100 origins x 2 models x 500 paths, under a minute; no PyTorch in production).
+    Properties:
+      Family: !Sub "${Project}-${Environment}-training"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "1024"
+      Memory: "2048"
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: X86_64
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TrainingTaskRole.Arn
+      ContainerDefinitions:
+        - Name: training
+          Image: !Sub
+            - "${RepositoryUri}:${ImageTag}"
+            - RepositoryUri:
+                Fn::ImportValue: !Sub "${Project}-${Environment}-PipelineRepositoryUri"
+          Essential: true
+          Command: [python, -m, trm_forecast.pipeline.steps, --help]
+          Environment:
+            - Name: TRM_ENVIRONMENT
+              Value: !Ref Environment
+            - Name: TRM_STORAGE
+              Value: s3
+            - Name: TRM_DATA_BUCKET
+              Value:
+                Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketName"
+            - Name: TRM_ARTIFACTS_BUCKET
+              Value:
+                Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketName"
+            - Name: TRM_SSM_PREFIX
+              Value: !Sub "/${Project}/${Environment}"
+            - Name: TRM_IMAGE_TAG
+              Value: !Ref ImageTag
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TaskLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: training
+
+  # ---------------------------------------------------------------- catalog
+  Crawler:
+    Type: AWS::Glue::Crawler
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Registers curated, features, prediction history and monitoring tables after each run
+          so Athena can audit them. Folder at level 3 (bucket/zone/table) becomes the table.
+    Properties:
+      Role: !GetAtt CrawlerRole.Arn
+      DatabaseName:
+        Fn::ImportValue: !Sub "${Project}-${Environment}-GlueDatabaseName"
+      Targets:
+        S3Targets:
+          - Path: !Sub
+              - "s3://${Bucket}/curated/"
+              - Bucket:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketName"
+          - Path: !Sub
+              - "s3://${Bucket}/features/"
+              - Bucket:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketName"
+          - Path: !Sub
+              - "s3://${Bucket}/predictions/history/"
+              - Bucket:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketName"
+          - Path: !Sub
+              - "s3://${Bucket}/monitoring/"
+              - Bucket:
+                  Fn::ImportValue: !Sub "${Project}-${Environment}-DataLakeBucketName"
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+      Configuration: >-
+        {"Version": 1.0, "Grouping": {"TableLevelConfiguration": 3},
+        "CrawlerOutput": {"Partitions": {"AddOrUpdateBehavior": "InheritFromTable"}}}
+
+  # ---------------------------------------------------------------- daily inference pipeline
+  DailyPipeline:
+    Type: AWS::StepFunctions::StateMachine
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Daily batch inference with precomputed results (the API only reads the published
+          forecast). SUCCEEDED alone is not evidence of quality, so validation steps write quality
+          reports and fail the run before anything is published.
+        must:
+          - publish is the only step that moves predictions/latest and the watermarks.
+    Properties:
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt StateMachineRole.Arn
+      LoggingConfiguration:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt StateMachineLogGroup.Arn
+      DefinitionSubstitutions:
+        Cluster: !GetAtt Cluster.Arn
+        TaskDefinition: !Ref PipelineTaskDefinition
+        SubnetA:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-PublicSubnetA"
+        SubnetB:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-PublicSubnetB"
+        SecurityGroup:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-TaskSecurityGroupId"
+        Crawler: !Ref Crawler
+        AlertsTopic:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+      # CloudFormation rejects null values, so "ResultPath: null" (discard) cannot be written here:
+      # steps whose result is not needed write it to $.last_step, which each step overwrites
+      Definition:
+        Comment: Pulso TRM daily inference pipeline
+        TimeoutSeconds: 7200
+        StartAt: HasAsOfDate
+        States:
+          HasAsOfDate:
+            Type: Choice
+            Choices:
+              - Variable: $.as_of_date
+                IsPresent: true
+                Next: Ingest
+            Default: SetAsOfDate
+          SetAsOfDate:
+            Type: Pass
+            Parameters:
+              as_of_date.$: $$.Execution.StartTime
+              trigger: manual
+            Next: Ingest
+          Ingest:
+            Type: Parallel
+            ResultPath: $.ingest
+            Next: ValidateRaw
+            Branches:
+              - StartAt: IngestTrm
+                States:
+                  IngestTrm:
+                    Type: Task
+                    Resource: arn:aws:states:::ecs:runTask.sync
+                    TimeoutSeconds: 1800
+                    Parameters:
+                      Cluster: ${Cluster}
+                      TaskDefinition: ${TaskDefinition}
+                      LaunchType: FARGATE
+                      NetworkConfiguration:
+                        AwsvpcConfiguration:
+                          Subnets: ["${SubnetA}", "${SubnetB}"]
+                          SecurityGroups: ["${SecurityGroup}"]
+                          AssignPublicIp: ENABLED
+                      Overrides:
+                        ContainerOverrides:
+                          - Name: pipeline
+                            Command: [python, -m, trm_forecast.pipeline.steps, ingest, --source, trm]
+                            Environment:
+                              - Name: TRM_RUN_ID
+                                Value.$: $$.Execution.Name
+                              - Name: TRM_AS_OF
+                                Value.$: $.as_of_date
+                    Retry:
+                      - ErrorEquals: [ECS.AmazonECSException, States.TaskFailed]
+                        IntervalSeconds: 60
+                        MaxAttempts: 2
+                        BackoffRate: 2
+                    ResultSelector:
+                      source: trm
+                      status: ok
+                    End: true
+              - StartAt: IngestSuameca
+                States:
+                  IngestSuameca:
+                    Type: Task
+                    Resource: arn:aws:states:::ecs:runTask.sync
+                    TimeoutSeconds: 1800
+                    Parameters:
+                      Cluster: ${Cluster}
+                      TaskDefinition: ${TaskDefinition}
+                      LaunchType: FARGATE
+                      NetworkConfiguration:
+                        AwsvpcConfiguration:
+                          Subnets: ["${SubnetA}", "${SubnetB}"]
+                          SecurityGroups: ["${SecurityGroup}"]
+                          AssignPublicIp: ENABLED
+                      Overrides:
+                        ContainerOverrides:
+                          - Name: pipeline
+                            Command: [python, -m, trm_forecast.pipeline.steps, ingest, --source, suameca]
+                            Environment:
+                              - Name: TRM_RUN_ID
+                                Value.$: $$.Execution.Name
+                              - Name: TRM_AS_OF
+                                Value.$: $.as_of_date
+                    Retry:
+                      - ErrorEquals: [ECS.AmazonECSException, States.TaskFailed]
+                        IntervalSeconds: 60
+                        MaxAttempts: 2
+                        BackoffRate: 2
+                    Catch:
+                      - ErrorEquals: [States.ALL]
+                        ResultPath: $.last_step
+                        Next: SuamecaDegraded
+                    ResultSelector:
+                      source: suameca
+                      status: ok
+                    End: true
+                  SuamecaDegraded:
+                    Type: Pass
+                    Result:
+                      source: suameca
+                      status: degraded
+                    End: true
+              - StartAt: IngestFred
+                States:
+                  IngestFred:
+                    Type: Task
+                    Resource: arn:aws:states:::ecs:runTask.sync
+                    TimeoutSeconds: 1800
+                    Parameters:
+                      Cluster: ${Cluster}
+                      TaskDefinition: ${TaskDefinition}
+                      LaunchType: FARGATE
+                      NetworkConfiguration:
+                        AwsvpcConfiguration:
+                          Subnets: ["${SubnetA}", "${SubnetB}"]
+                          SecurityGroups: ["${SecurityGroup}"]
+                          AssignPublicIp: ENABLED
+                      Overrides:
+                        ContainerOverrides:
+                          - Name: pipeline
+                            Command: [python, -m, trm_forecast.pipeline.steps, ingest, --source, fred]
+                            Environment:
+                              - Name: TRM_RUN_ID
+                                Value.$: $$.Execution.Name
+                              - Name: TRM_AS_OF
+                                Value.$: $.as_of_date
+                    Retry:
+                      - ErrorEquals: [ECS.AmazonECSException, States.TaskFailed]
+                        IntervalSeconds: 60
+                        MaxAttempts: 2
+                        BackoffRate: 2
+                    Catch:
+                      - ErrorEquals: [States.ALL]
+                        ResultPath: $.last_step
+                        Next: FredDegraded
+                    ResultSelector:
+                      source: fred
+                      status: ok
+                    End: true
+                  FredDegraded:
+                    Type: Pass
+                    Result:
+                      source: fred
+                      status: degraded
+                    End: true
+          ValidateRaw:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 900
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: pipeline
+                    Command: [python, -m, trm_forecast.pipeline.steps, validate, --stage, raw]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+                      - Name: TRM_AS_OF
+                        Value.$: $.as_of_date
+            ResultPath: $.last_step
+            Next: Curate
+          Curate:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 900
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: pipeline
+                    Command: [python, -m, trm_forecast.pipeline.steps, curate]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+                      - Name: TRM_AS_OF
+                        Value.$: $.as_of_date
+            ResultPath: $.last_step
+            Next: BuildFeatures
+          BuildFeatures:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 900
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: pipeline
+                    Command: [python, -m, trm_forecast.pipeline.steps, features]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+                      - Name: TRM_AS_OF
+                        Value.$: $.as_of_date
+            ResultPath: $.last_step
+            Next: Predict
+          Predict:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 1800
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: pipeline
+                    Command: [python, -m, trm_forecast.pipeline.steps, predict]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+                      - Name: TRM_AS_OF
+                        Value.$: $.as_of_date
+            ResultPath: $.last_step
+            Next: ValidatePrediction
+          ValidatePrediction:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 900
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: pipeline
+                    Command: [python, -m, trm_forecast.pipeline.steps, validate, --stage, prediction]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+                      - Name: TRM_AS_OF
+                        Value.$: $.as_of_date
+            ResultPath: $.last_step
+            Next: Publish
+          Publish:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 900
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: pipeline
+                    Command: [python, -m, trm_forecast.pipeline.steps, publish]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+                      - Name: TRM_AS_OF
+                        Value.$: $.as_of_date
+                      - Name: TRM_INGEST_STATUS
+                        Value.$: States.JsonToString($.ingest)
+            ResultPath: $.last_step
+            Next: UpdateCatalog
+          UpdateCatalog:
+            Type: Task
+            Resource: arn:aws:states:::aws-sdk:glue:startCrawler
+            Parameters:
+              Name: ${Crawler}
+            Catch:
+              - ErrorEquals: [Glue.CrawlerRunningException]
+                ResultPath: $.last_step
+                Next: Monitor
+            ResultPath: $.last_step
+            Next: Monitor
+          Monitor:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 900
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: pipeline
+                    Command: [python, -m, trm_forecast.pipeline.steps, monitor]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+                      - Name: TRM_AS_OF
+                        Value.$: $.as_of_date
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.monitor_error
+                Next: NotifyMonitorFailed
+            ResultPath: $.last_step
+            Next: Done
+          NotifyMonitorFailed:
+            Type: Task
+            Resource: arn:aws:states:::sns:publish
+            Parameters:
+              TopicArn: ${AlertsTopic}
+              Subject: Pulso TRM - monitor failed
+              Message.$: States.Format('Run {} published the forecast, but the monitor step failed - {}', $$.Execution.Name, $.monitor_error.Cause)
+            ResultPath: $.last_step
+            Next: Done
+          Done:
+            Type: Succeed
+
+  # ---------------------------------------------------------------- continuous training pipeline
+  TrainingPipeline:
+    Type: AWS::StepFunctions::StateMachine
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          MLOps level 1 (continuous training). The candidate is promoted only if it passes the
+          pre-registered gate in its evaluation report; rollback = put champion-previous back.
+        must:
+          - Evaluation uses the validation window only; the test partition is never read here.
+    Properties:
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt StateMachineRole.Arn
+      LoggingConfiguration:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt StateMachineLogGroup.Arn
+      DefinitionSubstitutions:
+        Cluster: !GetAtt Cluster.Arn
+        TaskDefinition: !Ref TrainingTaskDefinition
+        SubnetA:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-PublicSubnetA"
+        SubnetB:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-PublicSubnetB"
+        SecurityGroup:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-TaskSecurityGroupId"
+        ArtifactsBucket:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-ArtifactsBucketName"
+        ChampionParameter: !Sub "/${Project}/${Environment}/model/champion"
+        PreviousParameter: !Sub "/${Project}/${Environment}/model/champion-previous"
+        AlertsTopic:
+          Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+      Definition:
+        Comment: Pulso TRM continuous training with a promotion gate
+        TimeoutSeconds: 21600
+        StartAt: BuildSnapshot
+        States:
+          BuildSnapshot:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 1800
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: training
+                    Command: [python, -m, trm_forecast.pipeline.steps, snapshot]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+            ResultPath: $.last_step
+            Next: Train
+          Train:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 10800
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: training
+                    Command: [python, -m, trm_forecast.pipeline.steps, train]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+            ResultPath: $.last_step
+            Next: Evaluate
+          Evaluate:
+            Type: Task
+            Resource: arn:aws:states:::ecs:runTask.sync
+            TimeoutSeconds: 10800
+            Parameters:
+              Cluster: ${Cluster}
+              TaskDefinition: ${TaskDefinition}
+              LaunchType: FARGATE
+              NetworkConfiguration:
+                AwsvpcConfiguration:
+                  Subnets: ["${SubnetA}", "${SubnetB}"]
+                  SecurityGroups: ["${SecurityGroup}"]
+                  AssignPublicIp: ENABLED
+              Overrides:
+                ContainerOverrides:
+                  - Name: training
+                    Command: [python, -m, trm_forecast.pipeline.steps, evaluate]
+                    Environment:
+                      - Name: TRM_RUN_ID
+                        Value.$: $$.Execution.Name
+            ResultPath: $.last_step
+            Next: ReadDecision
+          ReadDecision:
+            Type: Task
+            Resource: arn:aws:states:::aws-sdk:s3:getObject
+            Parameters:
+              Bucket: ${ArtifactsBucket}
+              Key.$: States.Format('registry/candidates/run_id={}/evaluation.json', $$.Execution.Name)
+            ResultSelector:
+              decision.$: States.StringToJson($.Body)
+            ResultPath: $.evaluation
+            Next: PassesGate
+          PassesGate:
+            Type: Choice
+            Choices:
+              - Variable: $.evaluation.decision.promote
+                BooleanEquals: true
+                Next: ReadChampion
+            Default: NotifyKept
+          ReadChampion:
+            Type: Task
+            Resource: arn:aws:states:::aws-sdk:ssm:getParameter
+            Parameters:
+              Name: ${ChampionParameter}
+            ResultSelector:
+              version.$: $.Parameter.Value
+            ResultPath: $.champion
+            Catch:
+              - ErrorEquals: [Ssm.ParameterNotFoundException]
+                ResultPath: $.last_step
+                Next: SetChampion
+            Next: KeepPrevious
+          KeepPrevious:
+            Type: Task
+            Resource: arn:aws:states:::aws-sdk:ssm:putParameter
+            Parameters:
+              Name: ${PreviousParameter}
+              Type: String
+              Overwrite: true
+              Value.$: $.champion.version
+            ResultPath: $.last_step
+            Next: SetChampion
+          SetChampion:
+            Type: Task
+            Resource: arn:aws:states:::aws-sdk:ssm:putParameter
+            Parameters:
+              Name: ${ChampionParameter}
+              Type: String
+              Overwrite: true
+              Value.$: $.evaluation.decision.candidate_version
+            ResultPath: $.last_step
+            Next: NotifyPromoted
+          NotifyPromoted:
+            Type: Task
+            Resource: arn:aws:states:::sns:publish
+            Parameters:
+              TopicArn: ${AlertsTopic}
+              Subject: Pulso TRM - new champion model
+              Message.$: States.Format('Run {} promoted {}. Rollback - copy champion-previous back to champion.', $$.Execution.Name, $.evaluation.decision.candidate_version)
+            ResultPath: $.last_step
+            End: true
+          NotifyKept:
+            Type: Task
+            Resource: arn:aws:states:::sns:publish
+            Parameters:
+              TopicArn: ${AlertsTopic}
+              Subject: Pulso TRM - champion kept
+              Message.$: States.Format('Run {} did not pass the gate; the champion stays. Report - registry/candidates/run_id={}/evaluation.json', $$.Execution.Name, $$.Execution.Name)
+            ResultPath: $.last_step
+            End: true
+
+  # ---------------------------------------------------------------- schedules
+  DailySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Daily TRM inference pipeline (Bogota time).
+      ScheduleExpression: !Ref DailyScheduleExpression
+      ScheduleExpressionTimezone: America/Bogota
+      State: !Ref SchedulesState
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !Ref DailyPipeline
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"as_of_date": "<aws.scheduler.scheduled-time>", "trigger": "schedule"}'
+        RetryPolicy:
+          MaximumRetryAttempts: 3
+          MaximumEventAgeInSeconds: 3600
+
+  TrainingSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Monthly continuous-training pipeline (Bogota time).
+      ScheduleExpression: !Ref TrainingScheduleExpression
+      ScheduleExpressionTimezone: America/Bogota
+      State: !Ref SchedulesState
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !Ref TrainingPipeline
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"trigger": "schedule"}'
+        RetryPolicy:
+          MaximumRetryAttempts: 3
+          MaximumEventAgeInSeconds: 3600
+
+Outputs:
+  ClusterArn:
+    Description: ECS cluster of the pipeline tasks.
+    Value: !GetAtt Cluster.Arn
+  DailyPipelineArn:
+    Description: Daily inference state machine.
+    Value: !Ref DailyPipeline
+    Export:
+      Name: !Sub "${Project}-${Environment}-DailyPipelineArn"
+  TrainingPipelineArn:
+    Description: Continuous-training state machine.
+    Value: !Ref TrainingPipeline
+    Export:
+      Name: !Sub "${Project}-${Environment}-TrainingPipelineArn"
+  TaskLogGroupName:
+    Description: Log group of every pipeline and training task.
+    Value: !Ref TaskLogGroup
+  CrawlerName:
+    Description: Glue crawler that refreshes the lake tables.
+    Value: !Ref Crawler

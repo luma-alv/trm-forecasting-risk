@@ -1,25 +1,14 @@
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+# uv workspace: one lock file and one .venv for the Python zones 01-03 (adapted from Labsoft, where
+# each zone has its own lock; 04 is a Node app with its own package-lock.json). Install everything
+# with `uv sync --all-packages --all-extras`.
+[tool.uv.workspace]
+members = ["01-experimentation", "02-industrialization", "03-serving"]
 
-[project]
-name = "trm-forecasting-risk"
-version = "0.1.0"
-description = "Short-horizon TRM forecasting and FX exposure analysis."
-requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "pandas>=2.0", "PyYAML>=6.0"]
-
-[project.optional-dependencies]
-models = ["statsmodels>=0.14", "arch>=6.0", "tensorflow>=2.13"]
-app = ["fastapi>=0.100", "uvicorn>=0.23", "streamlit>=1.25"]
-dev = ["pytest>=7.0", "ruff>=0.4"]
-
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.pytest.ini_options]
-pythonpath = ["src"]
-testpaths = ["tests"]
-
+# Ruff reads the closest config with a [tool.ruff] table, so this one covers every zone.
 [tool.ruff]
 line-length = 100
+# Same floor as requires-python in the zone projects (the workspace root has no [project]).
+target-version = "py310"
+# Where the sandbox (`utils`) and production (`trm_forecast`) packages live, so import sorting
+# treats both as first-party. They never import each other.
+src = ["01-experimentation", "02-industrialization/src", "03-serving"]
