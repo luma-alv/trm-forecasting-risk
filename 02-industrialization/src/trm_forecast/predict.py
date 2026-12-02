@@ -1,9 +1,9 @@
 """The production forecast that 03-serving exposes.
 
 The daily batch (``pipeline.daily_run``) simulates joint TRM paths for the next business days and
-writes them, with the TRM history and the insights, to ``serving.forecast_path``. This module only
-reads that file: ``forecast_summary`` is what the client sees about the market,
-``settlement_plan`` turns the paths into a recommendation for one operation, amount and window,
+writes them, with the TRM history and the insights, to ``serving.forecast_path`` (on AWS, the
+pipeline publishes it to ``lake.forecast_key`` in S3). This module only reads that file:
+``forecast_summary`` is what the client sees about the market, ``settlement_plan`` turns the paths into a recommendation for one operation, amount and window,
 and ``target_plan`` says how likely a price target is to be reached. Serving never downloads or
 simulates anything.
 
@@ -17,6 +17,7 @@ decision 3 in CLAUDE.md). For an importer, settling on day d instead of day 1 is
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ import numpy as np
 from trm_forecast.models.settlement import choose_settlement_day
 from trm_forecast.models.trajectories import best_day_probabilities
 from trm_forecast.paths import load_config, project_root
+from trm_forecast.storage import DATA_BUCKET_VARIABLE, S3Storage, required_env, uses_s3
 
 OPERATIONS = ("import", "export")
 # range shown for COP results: the central 90 % of the simulated paths
@@ -33,16 +35,40 @@ _cache: dict[str, object] = {}
 
 
 def load_forecast(root: Path | None = None) -> dict:
-    """The latest forecast file; re-read only when the batch replaces it.
+    """The latest forecast; re-read only when the batch replaces it.
 
-    Raises ``FileNotFoundError`` while the batch has not written one yet.
+    With ``TRM_STORAGE=s3`` it is ``lake.forecast_key`` in ``TRM_DATA_BUCKET``: the ETag is
+    checked at most every ``lake.forecast_cache_seconds`` and the object is downloaded only when
+    it changed. Otherwise it is the local ``serving.forecast_path``. Raises ``FileNotFoundError``
+    while the batch has not written one yet.
     """
     base = root if root is not None else project_root()
-    path = base / load_config(base)["serving"]["forecast_path"]
+    config = load_config(base)
+    if uses_s3():
+        return _load_s3_forecast(config)
+    path = base / config["serving"]["forecast_path"]
     modified = path.stat().st_mtime_ns
     if _cache.get("key") != (str(path), modified):
         _cache["forecast"] = json.loads(path.read_text(encoding="utf-8"))
         _cache["key"] = (str(path), modified)
+    return _cache["forecast"]  # type: ignore[return-value]
+
+
+def _load_s3_forecast(config: dict) -> dict:
+    now = time.monotonic()
+    checked: float | None = _cache.get("checked_at")  # type: ignore[assignment]
+    ttl = config["lake"]["forecast_cache_seconds"]
+    if "forecast" in _cache and checked is not None and now - checked < ttl:
+        return _cache["forecast"]  # type: ignore[return-value]
+    if "s3" not in _cache:
+        _cache["s3"] = S3Storage(required_env(DATA_BUCKET_VARIABLE))
+    storage: S3Storage = _cache["s3"]  # type: ignore[assignment]
+    key = config["lake"]["forecast_key"]
+    etag = storage.etag(key)
+    if _cache.get("key") != (key, etag):
+        _cache["forecast"] = json.loads(storage.read_bytes(key).decode("utf-8"))
+        _cache["key"] = (key, etag)
+    _cache["checked_at"] = now
     return _cache["forecast"]  # type: ignore[return-value]
 
 

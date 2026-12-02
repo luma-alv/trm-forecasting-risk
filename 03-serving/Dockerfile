@@ -24,6 +24,10 @@ COPY 02-industrialization/src 02-industrialization/src
 COPY 03-serving/api.py 03-serving/
 RUN uv sync --frozen --no-dev --package trm-serving
 
+# on AWS Lambda the adapter extension forwards each invocation to uvicorn on :8000
+# (AWS_LWA_* variables in 05-deployment); outside Lambda it is never started
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1 /lambda-adapter /opt/extensions/lambda-adapter
+
 EXPOSE 8000
 
 CMD ["uvicorn", "api:app", "--app-dir", "03-serving", "--host", "0.0.0.0", "--port", "8000"]
