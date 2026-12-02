@@ -2,9 +2,10 @@
 
 The daily batch (``pipeline.daily_run``) simulates joint TRM paths for the next business days and
 writes them, with the TRM history and the insights, to ``serving.forecast_path``. This module only
-reads that file: ``forecast_summary`` is what the client sees about the market, and
-``settlement_plan`` turns the paths into a recommendation for one operation, amount and window.
-Serving never downloads or simulates anything.
+reads that file: ``forecast_summary`` is what the client sees about the market,
+``settlement_plan`` turns the paths into a recommendation for one operation, amount and window,
+and ``target_plan`` says how likely a price target is to be reached. Serving never downloads or
+simulates anything.
 
 Settlement days are the next business days after the origin; day 1 is the reference (open
 decision 3 in CLAUDE.md). For an importer, settling on day d instead of day 1 is worth
@@ -67,6 +68,7 @@ def forecast_summary(forecast: dict, sample_paths: int) -> dict:
         "days": days,
         "sample_paths": levels[picked].round(2).tolist(),
         "trm_summary": forecast["trm_summary"],
+        "forward": forecast.get("forward", {"status": "unavailable"}),
         "drivers_status": forecast["drivers_status"],
         "drivers": forecast["drivers"],
     }
@@ -90,10 +92,7 @@ def settlement_plan(
     min_edge:
         Expected COP per USD that justifies waiting (``trajectories.min_edge``).
     """
-    if operation not in OPERATIONS:
-        raise ValueError(f"operation must be one of {OPERATIONS}")
-    if not np.isfinite(usd_amount) or usd_amount <= 0:
-        raise ValueError("usd_amount must be positive")
+    _check_request(operation, usd_amount)
     levels = np.asarray(forecast["paths"], dtype=float)
     if not 1 <= window_days <= levels.shape[1]:
         raise ValueError(f"window_days must be between 1 and {levels.shape[1]}")
@@ -105,6 +104,7 @@ def settlement_plan(
     benefit = sign * (levels - levels[:, :1])
     expected_benefit = benefit.mean(axis=0)
     chosen = choose_settlement_day(p_best, expected_benefit, min_edge)
+    forward = _forward_levels(forecast, window_days)
     days = []
     for index, date in enumerate(forecast["dates"][:window_days]):
         cop = usd_amount * levels[:, index]
@@ -123,6 +123,7 @@ def settlement_plan(
                 "gain_high_cop": float(np.quantile(gain, UPPER_QUANTILE)),
                 "p_gain": float((gain > 0).mean()),
             }
+            | _forward_fields(forward, levels[:, index], index, usd_amount, sign)
         )
     return {
         "operation": operation,
@@ -135,4 +136,107 @@ def settlement_plan(
         "recommended_date": forecast["dates"][chosen],
         "max_expected_gain_cop": float(usd_amount * expected_benefit.max()),
         "days": days,
+    }
+
+
+def target_plan(
+    forecast: dict,
+    operation: str,
+    usd_amount: float,
+    target_trm: float,
+    window_days: int,
+    max_distance_pct: float,
+) -> dict:
+    """How likely a price target is to be reached, and what an order at it would earn.
+
+    The order: an exporter sells (an importer buys) at ``target_trm`` as soon as the market
+    touches it; if it never does within the window, the client settles on the last day at that
+    day's TRM. Its result is compared with settling now at the origin TRM, in COP for
+    ``usd_amount`` (positive is better for the client).
+
+    The paths only have one TRM per day, but an order executes during the day. Between two daily
+    values, the chance that a path crossed the target and came back is the Brownian-bridge one,
+    ``exp(-2 (b - x0) (b - x1) / sigma**2)`` in log terms, with ``sigma`` the dispersion of that
+    day's simulated returns. Without it, the probabilities would be too low and the result too
+    negative (a daily path that jumps past the target is still filled at the target).
+    """
+    _check_request(operation, usd_amount)
+    origin = float(forecast["origin_trm"])
+    levels = np.asarray(forecast["paths"], dtype=float)
+    if not 1 <= window_days <= levels.shape[1]:
+        raise ValueError(f"window_days must be between 1 and {levels.shape[1]}")
+    if not np.isfinite(target_trm) or target_trm <= 0:
+        raise ValueError("target_trm must be positive")
+    if abs(target_trm / origin - 1) * 100 > max_distance_pct:
+        raise ValueError(f"target_trm must be within {max_distance_pct:g} % of today's TRM")
+    sign = 1.0 if operation == "export" else -1.0
+    if sign * (target_trm - origin) <= 0:
+        raise ValueError("the target must be better than today's TRM for this operation")
+    # distance to the target in log terms, positive while it has not been reached
+    log_paths = np.log(np.column_stack([np.full(len(levels), origin), levels[:, :window_days]]))
+    gap = sign * (np.log(target_trm) - log_paths)
+    variance = np.var(np.diff(log_paths, axis=1), axis=0)
+    before, after = gap[:, :-1], gap[:, 1:]
+    crossed = np.exp(-2.0 * np.clip(before, 0, None) * np.clip(after, 0, None) / variance)
+    # touched at a daily value, or in between
+    touch = np.where((before <= 0) | (after <= 0), 1.0, crossed)
+    not_reached = np.cumprod(1.0 - touch, axis=1)
+    p_reach = 1.0 - not_reached[:, -1]
+    # each path ends filled at the target (weight p_reach) or settled on the last day
+    outcomes = np.concatenate([np.full(len(levels), target_trm), levels[:, window_days - 1]])
+    weights = np.concatenate([p_reach, 1.0 - p_reach]) / len(levels)
+    gain = usd_amount * sign * (outcomes - origin)
+    return {
+        "operation": operation,
+        "usd_amount": float(usd_amount),
+        "target_trm": float(target_trm),
+        "window_days": int(window_days),
+        "origin_trm": origin,
+        "p_reach": float(p_reach.mean()),
+        "days": [
+            {
+                "horizon": index + 1,
+                "date": date,
+                "p_reached_by": float(1 - not_reached[:, index].mean()),
+            }
+            for index, date in enumerate(forecast["dates"][:window_days])
+        ],
+        "expected_gain_cop": float(np.sum(weights * gain)),
+        "gain_low_cop": _weighted_quantile(gain, weights, LOWER_QUANTILE),
+        "gain_high_cop": _weighted_quantile(gain, weights, UPPER_QUANTILE),
+        "p_gain": float(np.sum(weights[gain > 0])),
+    }
+
+
+def _weighted_quantile(values: np.ndarray, weights: np.ndarray, level: float) -> float:
+    order = np.argsort(values)
+    cumulative = np.cumsum(weights[order])
+    return float(values[order][np.searchsorted(cumulative, level * cumulative[-1])])
+
+
+def _check_request(operation: str, usd_amount: float) -> None:
+    if operation not in OPERATIONS:
+        raise ValueError(f"operation must be one of {OPERATIONS}")
+    if not np.isfinite(usd_amount) or usd_amount <= 0:
+        raise ValueError("usd_amount must be positive")
+
+
+def _forward_levels(forecast: dict, window_days: int) -> np.ndarray | None:
+    forward = forecast.get("forward", {})
+    if forward.get("status") != "ok":
+        return None
+    return np.asarray(forward["levels"][:window_days], dtype=float)
+
+
+def _forward_fields(
+    forward: np.ndarray | None, spot: np.ndarray, index: int, usd_amount: float, sign: float
+) -> dict:
+    """The forward of one day, its COP value and how often waiting unhedged beats it."""
+    if forward is None:
+        return {"forward_trm": None, "forward_cop": None, "p_beats_forward": None}
+    return {
+        "forward_trm": float(forward[index]),
+        "forward_cop": float(usd_amount * forward[index]),
+        # an exporter beats the forward when the spot ends higher, an importer when lower
+        "p_beats_forward": float((sign * (spot - forward[index]) > 0).mean()),
     }

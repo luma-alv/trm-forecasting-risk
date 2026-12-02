@@ -447,6 +447,7 @@
       "basis_days": 360,
       "max_rate_age_days": 10,
       "timeout_seconds": 30
-    }
+    },
+    "max_target_distance_pct": 20
   }
 }

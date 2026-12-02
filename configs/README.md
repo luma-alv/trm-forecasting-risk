@@ -159,6 +159,8 @@ la API.
   tasa de fondos federales (`usd_rate_series`, FRED, necesita `FRED_API_KEY`); ambas en base
   `basis_days`. Una tasa más vieja que `max_rate_age_days` no se usa. Es indicativo: no incluye
   el margen del banco ni la base del mercado NDF.
+- `max_target_distance_pct`: distancia máxima (en % de la TRM vigente) del precio objetivo que
+  acepta la API.
 
 Las trayectorias usan `trajectories` (EWMA sin deriva: `ewma_decay`, `warmup`, `n_paths`, `seed`,
 `martingale`) y la regla de liquidación usa `trajectories.min_edge`.

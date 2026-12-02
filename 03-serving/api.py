@@ -14,7 +14,7 @@ from typing import Literal
 from fastapi import APIRouter, FastAPI, HTTPException, Query
 
 from trm_forecast.paths import load_config
-from trm_forecast.predict import forecast_summary, load_forecast, settlement_plan
+from trm_forecast.predict import forecast_summary, load_forecast, settlement_plan, target_plan
 
 NOT_READY = "El pronóstico de hoy aún no está listo. Intenta de nuevo en unos minutos."
 
@@ -22,6 +22,11 @@ app = FastAPI(title="TRM Forecast API", version="1.0.0")
 router = APIRouter(prefix="/api")
 config = load_config()
 MAX_WINDOW_DAYS = max(config["evaluation"]["horizons"])
+MAX_TARGET_DISTANCE_PCT = config["serving"]["max_target_distance_pct"]
+BAD_TARGET = (
+    "El precio objetivo debe ser mejor que la TRM de hoy (más alto si exportas, más bajo si "
+    f"importas) y estar a menos de {MAX_TARGET_DISTANCE_PCT} % de ella."
+)
 
 
 def _forecast() -> dict:
@@ -53,6 +58,23 @@ def get_settlement(
         _forecast(), operation, usd_amount, window_days, config["trajectories"]["min_edge"]
     )
     return {"data": {"settlement": plan}}
+
+
+@router.get("/target")
+def get_target(
+    operation: Literal["import", "export"],
+    target_trm: float = Query(gt=0),
+    usd_amount: float = Query(gt=0, le=config["serving"]["max_usd_amount"]),
+    window_days: int = Query(ge=1, le=MAX_WINDOW_DAYS),
+) -> dict:
+    """Chance that a price target is reached in the window, and the result of an order at it."""
+    try:
+        plan = target_plan(
+            _forecast(), operation, usd_amount, target_trm, window_days, MAX_TARGET_DISTANCE_PCT
+        )
+    except ValueError as exc:
+        raise HTTPException(422, BAD_TARGET) from exc
+    return {"data": {"target": plan}}
 
 
 app.include_router(router)
