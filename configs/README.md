@@ -82,6 +82,31 @@ GARCH(1,1) (usa `garch.refit_frequency`, `scale` y `maxiter`). P(el día d es el
   día 1 (`business/settlement.choose_settlement_day`). Es un marcador por encima del ruido de
   simulación hasta que se decida el spread (decisión abierta 4); entonces debe ser el spread.
 
+## `ensemble`
+
+Iteración 2 (notebook 1_6): la CNN cuantílica de 1_4 da el ancho del intervalo por horizonte y las
+trayectorias EWMA dan la forma conjunta; las trayectorias se reescalan para que su rango 10–90 %
+iguale el de la red.
+
+- `network`: la red elegida en 1_4 por pérdida pinball en validación, congelada aquí para
+  ajustarla de nuevo para el test (pesos con train, parada temprana con validación). `exogenous` son las variables de la selección hacia
+  adelante de 1_4 (hechas solo con train).
+- `paths_method`: el generador de trayectorias que se reescala.
+- `coverage_tolerance`: la regla de elección exige una cobertura 10–90 % a ±2 puntos del 80 %.
+- `touch_pct`: distancia (en % de la TRM del origen) del nivel cuya probabilidad de tocarse se
+  califica con Brier (el mismo 1,5 % que usa la app por defecto).
+- `test_early_stopping_start`: inicio del conjunto de parada temprana al ajustar la red para el test
+  (dos años antes del test, como `sequence.early_stopping_start` lo es para validación).
+
+## `strategies`
+
+Estrategias de liquidación que se comparan (paso D, notebook 1_6): liquidar el día 1, esperar,
+fraccionar, forward, orden a precio objetivo y la regla del modelo.
+
+- `target_pct`: distancia de la orden objetivo (%, a favor del cliente). Fijada de antemano.
+- `cvar_level`: la cola que resume el CVaR (el promedio del peor 5 %).
+- `basis_days`: base de días del forward (360, como en `serving.forward`).
+
 ## `selection`
 
 Selección de variables solo con train (notebook 1_4): se ajusta de 2008 a `early_stopping_start` y

@@ -1,6 +1,6 @@
 ---
 name: notebook-style-reviewer
-description: Read-only reviewer of the Jupyter notebooks of trm-forecasting-risk (01-experimentation/notebooks/1_1 to 1_5) against the notebook rules N1-N13 of CLAUDE.md section 3.3. Use it before committing or opening a PR that touches notebooks, or when the user asks whether a notebook follows the style guide or reports its results correctly. It reports a rule-by-rule table; it never edits.
+description: Read-only reviewer of the Jupyter notebooks of trm-forecasting-risk (01-experimentation/notebooks/1_1 to 1_6) against the notebook rules N1-N13 of CLAUDE.md section 3.3. Use it before committing or opening a PR that touches notebooks, or when the user asks whether a notebook follows the style guide or reports its results correctly. It reports a rule-by-rule table; it never edits.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

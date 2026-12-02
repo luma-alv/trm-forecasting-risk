@@ -208,6 +208,24 @@
     "martingale": true,
     "min_edge": 1.0
   },
+  "ensemble": {
+    "network": {
+      "architecture": "cnn1d",
+      "window": 20,
+      "hidden_size": 64,
+      "feature_set": "forward",
+      "exogenous": ["r_exports_fob_yoy", "r_imports_cif", "r_DEXMXUS", "d_DGS3MO", "r_exports_fob", "d_tes_cop_10y"]
+    },
+    "paths_method": "ewma",
+    "coverage_tolerance": 0.02,
+    "touch_pct": 1.5,
+    "test_early_stopping_start": "2023-01-01"
+  },
+  "strategies": {
+    "target_pct": 1.5,
+    "cvar_level": 0.05,
+    "basis_days": 360
+  },
   "selection": {
     "horizons": [
       1,
