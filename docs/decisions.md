@@ -180,7 +180,8 @@ Una entrada por decisión de diseño: fecha, decisión, alternativas, evidencia 
   - capas del lago, watermarks con límites inferior y superior, metadatos de corrida;
   - "SUCCEEDED no es evidencia", idempotencia y patrones de inferencia.
 
-  `cfn-lint` 1.61 pasa sin hallazgos. Aún no se ha desplegado.
+  `cfn-lint` 1.61 pasa sin hallazgos. Desplegado el 2026-12-02 en `us-east-2` (cinco stacks;
+  falta `cicd`), con una primera corrida exitosa; detalle en `05-deployment/README.md`, sección 8.
 - **Quién.** Pedido de Santiago (2026-12-02). Diseño propuesto por Claude
   `[POR CONFIRMAR con el equipo]`.
 

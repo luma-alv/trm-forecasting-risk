@@ -50,7 +50,7 @@ Tres reglas guían todo el trabajo:
 | Iteración 2: ensamble CNN + EWMA, estrategias con CVaR y la evaluación única en test | Hecho (1_6) |
 | Forward indicativo y probabilidad de precio objetivo en la app | Hecho |
 | Corrida diaria, API y aplicación web en Docker (local) | Hecho |
-| Despliegue en AWS | Plantillas CloudFormation y pipeline por pasos (local/S3) listos; sin desplegar |
+| Despliegue en AWS | Desplegado el 2026-12-02 en us-east-2 (5 de 6 stacks; falta CI/CD); app en https://dni7t9roffpvb.cloudfront.net |
 
 **Resultado en validación (2023–2024):** ningún modelo le gana a la caminata aleatoria en el
 pronóstico puntual, así que la persistencia queda como pronóstico de producción. La red

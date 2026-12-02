@@ -118,11 +118,12 @@ o baja, sino en medir cuánto se puede mover."
     pronóstico.
   - 03: API FastAPI.
   - 04: app Vue.
-  - Hoy corre con Docker Compose.
+  - Corre en AWS y también en local con Docker Compose.
 - **Mensaje clave para el curso:** el pipeline funciona de punta a punta, todos los días y con
   datos reales, **sin importar qué tan bueno sea el modelo**. Cambiar de modelo es cambiar un
   módulo de 02.
-- **AWS** (escrito en CloudFormation y probado en local; aún no desplegado). Detalle, diagrama y
+- **AWS** (desplegado el 2026-12-02 en us-east-2; la primera corrida pasó los 12 pasos en 7 min
+  18 s; app en https://dni7t9roffpvb.cloudfront.net). Detalle, diagrama y
   cifras en `docs/presentation-context.md`, secciones 8 y 9:
   - EventBridge Scheduler arranca el pipeline todos los días a las 06:00 hora de Bogotá.
   - Step Functions corre 9 pasos en Fargate: ingesta, validación, curado, features, predicción,

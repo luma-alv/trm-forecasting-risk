@@ -11,9 +11,10 @@ Arquitectura de datos y ML en AWS, escrita en CloudFormation. Sigue lo que vimos
 
 Local sigue igual: `docker-compose.yml` en la raíz.
 
-> **Estado (2026-12-02):** las plantillas pasan `cfn-lint` (v1.61, sin errores ni advertencias)
-> y el código ya lee y escribe en S3; todo se probó en local. **Aún no se han desplegado**
-> (sección 8). El resumen para la presentación está en `docs/presentation-context.md`.
+> **Estado (2026-12-02):** **desplegado en `us-east-2`**: cinco de los seis stacks (falta `cicd`)
+> y una primera corrida del pipeline diario exitosa con datos reales. La app está en
+> <https://dni7t9roffpvb.cloudfront.net>. Detalle y pendientes en la sección 8; el resumen para
+> la presentación está en `docs/presentation-context.md`.
 
 ## 1. Arquitectura
 
@@ -231,6 +232,8 @@ info › Region. La del proyecto es `us-east-2` (Ohio): la política de la organ
 todo se crea en la Región del proyecto; solo CloudFront es global.
 
 ```bash
+# solo en una cuenta que nunca usó ECS (sección 8)
+aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com
 ALERT_EMAIL=tu@correo 05-deployment/scripts/deploy.sh foundation dev
 05-deployment/scripts/deploy.sh network dev
 05-deployment/scripts/deploy.sh init dev        # puntero campeón; imprime cómo guardar la FRED key
@@ -288,19 +291,38 @@ salen a internet por subredes públicas con un security group que no permite tr�
 - CI sin llaves guardadas: OIDC limitado al repositorio y a la rama `main`. Actualiza solo
   pipelines y serving, a través de un rol de servicio de CloudFormation.
 
-## 8. Lo que falta para desplegar
+## 8. Despliegue del 2026-12-02 y lo que falta
 
-Hecho el 2026-12-02 y probado en local:
-- los pasos de `trm_forecast.pipeline.steps` (`training.py` para el entrenamiento);
-- el almacenamiento local/S3 (`trm_forecast.storage`, con `boto3`);
-- la FRED key, que se lee de la variable `FRED_API_KEY`, y si no, de `.env`;
-- la API en Lambda, con el adaptador en `03-serving/Dockerfile` y `load_forecast` leyendo S3
-  con caché por ETag (probado con respuestas simuladas de S3, sin cuenta);
-- el monitor.
+Desplegado en `us-east-2` con `AWS_PROFILE=trm`: `foundation`, `network`, `pipelines`, `serving`
+y `monitoring`, los cinco en `CREATE_COMPLETE`. La app está en
+<https://dni7t9roffpvb.cloudfront.net>.
+
+Prueba de humo (`deploy.sh run dev`, ejecución `manual-20261202T192942`):
+- los 12 pasos del pipeline diario en `Succeeded`, en 7 min 18 s;
+- TRM, SUAMECA y FRED con estado `ok` (ninguna fuente degradada);
+- publicó `predictions/latest/daily_forecast.json`: origen 2026-12-02, TRM 3.490,60, 2.000
+  trayectorias, modelo `paths_ewma/v1`;
+- `/api/health` y `/api/forecast` responden 200 por CloudFront; la app carga sin errores.
+
+Lo que apareció al desplegar por primera vez:
+- **`ResultPath: null`.** CloudFormation no acepta valores nulos dentro de `Definition`; los pasos
+  que descartan su resultado lo escriben en `$.last_step`, que cada paso sobrescribe.
+- **Imagen de Lambda.** Lambda rechaza el índice OCI que `buildx` sube por defecto (atestaciones
+  de procedencia); `deploy.sh` construye con `--provenance=false --sbom=false`. Como los tags de
+  ECR son inmutables, la API quedó con `810f3aa0f563-r2`.
+- **Rol vinculado de ECS.** En una cuenta que nunca usó ECS, el clúster falla si el rol
+  `AWSServiceRoleForECS` aún no existe. Se creó una vez con
+  `aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com`. Un stack que falla
+  al crearse queda en `ROLLBACK_COMPLETE` y hay que borrarlo antes de reintentar.
+- **`docker login` en Windows.** El token de ECR no cabe en el almacén de credenciales de
+  Windows. Se usó un `DOCKER_CONFIG` temporal con una entrada en `auths` para que Docker no
+  detecte `wincred`.
+- **La FRED key debe existir antes de correr.** La definición de tarea la inyecta desde SSM: sin
+  el parámetro no arranca ningún paso, no solo la ingesta de FRED.
+- El primer intento de `serving` dejó un bucket web vacío y retenido
+  (`trm-dev-serving-webbucket-dchphxzm7clq`); no afecta nada.
 
 Falta:
-1. **Credenciales de AWS válidas** y confirmar la Región del proyecto. Sin eso no se ha probado
-   nada contra S3, SSM ni Step Functions reales.
-2. **Desplegar en orden** (sección 5) y correr `deploy.sh run dev` como prueba de humo.
-3. **Workflow de GitHub Actions** (`.github/workflows/deploy.yml`): build, push con el SHA y
-   `cloudformation deploy --role-arn <CloudFormationDeployRoleArn>`.
+1. **CI/CD:** el stack `cicd` y el workflow de GitHub Actions (`.github/workflows/deploy.yml`):
+   build, push con el SHA y `cloudformation deploy --role-arn <CloudFormationDeployRoleArn>`.
+2. **Correo de alertas:** `ALERT_EMAIL` quedó vacío; volver a desplegar `foundation` con él.

@@ -262,7 +262,8 @@ que funciona sin intervención, **independientemente de qué tan bueno sea el mo
 ```
 
 Hoy corre con Docker en local. Para AWS, el mismo flujo está partido en pasos que orquesta Step
-Functions sobre un lago S3; está escrito y probado en local, pero aún no desplegado. La
+Functions sobre un lago S3; quedó desplegado en AWS el 2026-12-02 y su primera corrida pasó
+los 12 pasos con datos reales (app en https://dni7t9roffpvb.cloudfront.net). La
 arquitectura, el diagrama, la frecuencia y la distribución de los datos están en
 `docs/presentation-context.md`, secciones 8 y 9. Lo importante para el curso: el pipeline es reproducible, versionado y modular.
 Cambiar de modelo es cambiar un módulo de 02, no reescribir el sistema.

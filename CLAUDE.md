@@ -71,7 +71,7 @@ los resuelve el cronograma del curso]`.
 - **Pendiente:**
   - MASE.
   - ARIMAX y GJR-GARCH.
-  - Despliegue en AWS (`05-deployment/`): plantillas y código listos y probados en local; falta desplegar.
+  - CI/CD (stack `cicd` y workflow de GitHub Actions) y el correo de alertas.
 - **Hecho el 2026-12-01 (app):** corrida diaria (02, trayectorias EWMA sin deriva), API (03) y
   aplicación Vue (04), dockerizadas con `docker-compose.yml` en la raíz.
 - **Más detalle:** `README.md` (estado) y `docs/technical-notes.md` (resultados por experimento).
@@ -308,7 +308,7 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 - `00-data/interim/_tmp/fig.png` es basura temporal (ignorada por `00-data/interim/*` en `.gitignore`).
 - `02-industrialization/src/trm_forecasting_risk.egg-info/` es un artefacto; ya está ignorado (`*.egg-info/`).
 - `00-data/raw/banrep/tes_zero_coupon.csv` hay que volver a exportarlo de SUAMECA.
-- `05-deployment/`: plantillas validadas con cfn-lint y código adaptado a S3 (pasos en `pipeline/steps.py`, probados en local); falta desplegar con credenciales válidas (README, sección 8).
+- `05-deployment/`: desplegado el 2026-12-02 en us-east-2 (5 de 6 stacks); queda un bucket web vacío y retenido del primer intento (README, sección 8).
 
 ---
 

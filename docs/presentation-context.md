@@ -30,7 +30,7 @@ modelo de lenguaje pueda armar la presentación sin abrir el código. Está escr
 | Cursos que lo califican | Métodos estadísticos · Aprendizaje profundo · Sistemas de aprendizaje automático (MLOps en AWS) |
 | Pregunta | ¿Qué día de los próximos 1–10 días hábiles conviene liquidar dólares, con qué confianza y cuánto se arriesga? |
 | Respuesta corta | La dirección del dólar no es predecible a 10 días; el **riesgo** sí. El valor está en medirlo y cubrirlo |
-| Estado | Modelos y evaluación terminados (test usado una sola vez el 2026-12-02). App funcionando en local con Docker. Infraestructura AWS escrita en CloudFormation y código probado en local; **aún no desplegada** |
+| Estado | Modelos y evaluación terminados (test usado una sola vez el 2026-12-02). App funcionando en local con Docker. Infraestructura AWS **desplegada el 2026-12-02** en us-east-2 (5 de 6 stacks) con una primera corrida exitosa; app en https://dni7t9roffpvb.cloudfront.net |
 
 ---
 
@@ -339,8 +339,11 @@ a 02. Cambiar de modelo es cambiar un módulo de 02, no el sistema.
 
 ## 8. Arquitectura en AWS
 
-**Estado:** escrita y validada (cfn-lint 1.61 sin hallazgos), con el código adaptado y probado en
-local. **No desplegada todavía.**
+**Estado:** **desplegada el 2026-12-02** en us-east-2: foundation, network, pipelines, serving y
+monitoring en `CREATE_COMPLETE` (falta `cicd`). La primera corrida del pipeline diario
+(`manual-20261202T192942`) pasó los 12 pasos en 7 min 18 s con TRM, SUAMECA y FRED en `ok`, y
+publicó el pronóstico que sirve la app en https://dni7t9roffpvb.cloudfront.net. Capturas de la consola en
+`docs/presentacion_2026-12-02/figuras/aws/`.
 - **Región del proyecto:** `us-east-2` (Ohio). La política de la organización niega las demás.
 - **Plan de la cuenta:** FREE, con unos 97 USD de crédito. Todos los servicios usados están
   disponibles en ese plan (comprobado el 2026-12-02).
@@ -695,11 +698,11 @@ Cada `_manifest.json` de raw guarda:
 | Test (2025+) | Usado **una sola vez**, el 2026-12-02 | `docs/decisions.md` |
 | App local (Docker Compose) | Funcionando con datos reales | Corrida diaria del 2026-12-02 |
 | Pipeline por pasos (los 9 diarios + 3 de entrenamiento) | Probado en local de punta a punta, incluido un backfill del 2026-11-18 | Publica trayectorias **idénticas** a las de la corrida de Docker |
-| API leyendo de S3 | Probada con respuestas simuladas de S3 (caché, cambio de versión, archivo faltante → 503) | Sin cuenta real |
+| API leyendo de S3 | Probada con respuestas simuladas de S3 y en AWS: `/api/health` y `/api/forecast` responden 200 por CloudFront | 2026-12-02 |
 | Plantillas CloudFormation | Validadas con cfn-lint 1.61, sin hallazgos | — |
 | Cuenta AWS | Sesión activa (`aws login`), Región us-east-2, plan FREE, servicios disponibles | Comprobado el 2026-12-02 |
-| Despliegue en AWS | **Pendiente** | — |
-| Workflow de GitHub Actions | **Pendiente** (el rol OIDC ya está en la plantilla) | — |
+| Despliegue en AWS | **Hecho** el 2026-12-02: 5 stacks en `CREATE_COMPLETE` y primera corrida exitosa (12 pasos, 7 min 18 s) | `05-deployment/README.md` §8; capturas en `docs/presentacion_2026-12-02/figuras/aws/` |
+| Workflow de GitHub Actions | **Pendiente** (el stack `cicd` con el rol OIDC está escrito, sin desplegar) | — |
 | Revisión de código | `python-code-reviewer` y `leakage-reviewer`: sin hallazgos High; los Medium se corrigieron o quedaron como decisión abierta | — |
 
 ---
