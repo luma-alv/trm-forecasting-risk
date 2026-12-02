@@ -106,6 +106,7 @@ configs/README.md        Qué significa cada sección y clave de base.json
 docker-compose.yml       Corrida diaria, API y aplicación web en local
 05-deployment/           Despliegue en AWS
 docs/technical-notes.md  Detalle técnico de cada experimento y sus resultados
+docs/presentation-context.md  Todo el contexto para la presentación: resultados, predicción, AWS y datos
 ```
 
 ## Cómo correrlo

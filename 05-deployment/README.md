@@ -11,9 +11,9 @@ Arquitectura de datos y ML en AWS, escrita en CloudFormation. Sigue lo que vimos
 
 Local sigue igual: `docker-compose.yml` en la raíz.
 
-> **Estado:** las plantillas están escritas y pasan `cfn-lint` (v1.61, sin errores ni
-> advertencias). **Aún no se han desplegado.** Antes hay que adaptar el código para que lea y
-> escriba en S3 (sección 8).
+> **Estado (2026-12-02):** las plantillas pasan `cfn-lint` (v1.61, sin errores ni advertencias)
+> y el código ya lee y escribe en S3; todo se probó en local. **Aún no se han desplegado**
+> (sección 8). El resumen para la presentación está en `docs/presentation-context.md`.
 
 ## 1. Arquitectura
 

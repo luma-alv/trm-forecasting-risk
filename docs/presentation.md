@@ -122,12 +122,16 @@ o baja, sino en medir cuánto se puede mover."
 - **Mensaje clave para el curso:** el pipeline funciona de punta a punta, todos los días y con
   datos reales, **sin importar qué tan bueno sea el modelo**. Cambiar de modelo es cambiar un
   módulo de 02.
-- **AWS (siguiente fase):**
-  - EventBridge programa el batch.
-  - El batch corre como contenedor y guarda el pronóstico en S3.
-  - La API y la app se publican.
-  - Un monitoreo de la cobertura de las bandas reentrena o alerta si baja de 80 %, que es la
-    lección del test.
+- **AWS** (escrito en CloudFormation y probado en local; aún no desplegado). Detalle, diagrama y
+  cifras en `docs/presentation-context.md`, secciones 8 y 9:
+  - EventBridge Scheduler arranca el pipeline todos los días a las 06:00 hora de Bogotá.
+  - Step Functions corre 9 pasos en Fargate: ingesta, validación, curado, features, predicción,
+    validación, publicación, catálogo y monitoreo.
+  - El lago S3 tiene capas raw → curated → features → predictions → monitoring.
+  - La app se sirve por CloudFront, y la API por Lambda, que solo lee el pronóstico publicado.
+  - El primer domingo de cada mes se reentrena con una compuerta de promoción y rollback por
+    puntero.
+  - Una alarma avisa si la cobertura de las bandas baja de 70 %, que es la lección del test.
 
 ## Conclusiones (1 min)
 

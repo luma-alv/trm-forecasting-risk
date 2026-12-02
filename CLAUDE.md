@@ -270,6 +270,7 @@ trm-forecasting-risk/
 ├── 05-deployment/            # despliegue AWS: cloudformation/ (6 stacks), scripts/deploy.sh, README (arquitectura y S3)
 └── docs/
     ├── technical-notes.md    # resultados y supuestos por experimento
+    ├── presentation-context.md  # todo el contexto para la presentación (resultados, AWS, datos)
     └── decisions.md          # registro de decisiones (sección 5)
 ```
 

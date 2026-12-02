@@ -261,8 +261,10 @@ que funciona sin intervención, **independientemente de qué tan bueno sea el mo
 04 app (Vue): recomendación, riesgo, forward, precio objetivo
 ```
 
-Hoy corre con Docker en local; el despliegue en AWS es el paso siguiente (sección 9 de la
-presentación). Lo importante para el curso: el pipeline es reproducible, versionado y modular.
+Hoy corre con Docker en local. Para AWS, el mismo flujo está partido en pasos que orquesta Step
+Functions sobre un lago S3; está escrito y probado en local, pero aún no desplegado. La
+arquitectura, el diagrama, la frecuencia y la distribución de los datos están en
+`docs/presentation-context.md`, secciones 8 y 9. Lo importante para el curso: el pipeline es reproducible, versionado y modular.
 Cambiar de modelo es cambiar un módulo de 02, no reescribir el sistema.
 
 ## 9. Conclusiones
