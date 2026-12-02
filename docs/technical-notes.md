@@ -199,16 +199,26 @@ best-day frequencies of ten-day windows on train. Scoring uses the multi-class B
 highest expected benefit only if that benefit exceeds `trajectories.min_edge` COP/USD, otherwise
 it settles on day 1; `p_best` breaks ties.
 
-**Results** (479 complete origins):
+**Driftless paths** (`trajectories.martingale: true`):
 
-- **Coverage.** The 10–90 % path intervals cover 73–76 % (nominal 80 %).
-- **No skill.** P(best day) has the U shape (about 20 % on day 1, 17–20 % on day 10), but its
-  Brier score is no better than the train frequencies (skill −0.1 % to −0.4 %).
-- **The paths carry the 2008–2022 upward drift.** The resampled shocks have a positive mean, so
-  the expected benefit of waiting reaches +8.5 to +13 COP/USD at day 10 for exporters. With
-  `min_edge = 0`, exporters always wait and lose 8.2–8.6 COP/USD (the TRM fell in 2023–2024).
-  Importers settle on day 1 at 87–94 % of origins.
-- **Next.** Driftless paths (centred shocks), with `min_edge` tied to the spread (open decision 4).
+- Antithetic shocks: every path has a mirror with the opposite shocks.
+- A convexity correction of σ²·E[z²]/2 per step.
+
+Together they keep the expected TRM level at the origin, consistent with persistence as the
+point forecast. With the raw historical shocks, the paths carried the 2008–2022 rise: the
+expected benefit reached +8.5 to +13 COP/USD at day 10 for exporters, and the rule made them
+wait everywhere and lose 8.2–8.6 COP/USD.
+
+**Results** (479 complete origins, driftless paths):
+
+- **Coverage.** The 10–90 % path intervals cover 74–77 % (nominal 80 %); EWMA is the closest.
+- **P(best day).** It has the U shape (about 18–19 % on day 1 and on day 10). Its Brier skill
+  over the train frequencies is +0.06 % to +0.24 %, so it is roughly calibrated but adds almost
+  nothing beyond the calendar.
+- **Settlement.** The largest expected benefit is 0.02 COP/USD, below `min_edge` (1 COP/USD, a
+  placeholder for the spread), so the rule settles on day 1 at every origin, like persistence.
+- **Product implication.** Without a predictable mean, the value is risk measurement (ten-day
+  ranges, P(best day)), not a recommendation to wait.
 
 ## Business-value evaluation (method)
 
