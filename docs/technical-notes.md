@@ -271,6 +271,31 @@ and ARIMA always pick day 1, and drift always picks day 10. The business questio
 most likely the best, and with what confidence", needs joint simulated trajectories, P(day d is
 best) and its Brier score. The section above does this with random-walk paths.
 
+## Hedging tools in the app: forward and target price (2026-12-02)
+
+Since the point forecast does not beat the random walk, the app adds the two tools a treasurer
+uses instead of guessing the day. Both are computed in 02 (`models/forward.py`,
+`predict.target_plan`) and are indicative, not evaluated on any partition yet.
+
+- **Indicative forward** (covered interest parity): F = S·(1 + i_COP·d/360)/(1 + i_USD·d/360),
+  with d calendar days to each settlement day. i_COP is BanRep's overnight IBR (SUAMECA REST
+  series 241), i_USD the fed funds rate (FRED `DFF`); a rate older than `max_rate_age_days` is not
+  used. On 2026-12-02: IBR 11.407 %, DFF 3.89 %, spot 3,490.60 → forward 3,491.33 (day 1) and
+  3,501.52 (day 10). Waiting unhedged beats the forward in 54 % (import) and 46 % (export) of the
+  simulated paths at day 10. No bank margin and no NDF basis.
+- **Target-price order**: the probability that the TRM touches a target within the window. The
+  paths are daily, but an order fills during the day, so a Brownian-bridge correction gives the
+  chance of crossing between two simulated days: exp(−2·(b − x0)(b − x1)/σ²) in logs, with σ² the
+  cross-sectional variance of that step's log returns. Without it, the expected gain was −15
+  COP/USD (filled at the target despite overshoot); with it, it is ≈ 0 (0.04 to 2 COP/USD), as a
+  martingale requires. Unfilled orders settle at the last day's TRM. On 2026-12-02: export target
+  3,550 → 67 %; import 3,430 → 67 %; export 3,700 → 16 %.
+- **Reading.** Neither tool raises the expected result: they change the distribution (the forward
+  removes it; the target order trades a likely small gain for a rare large loss). Choosing among
+  them needs the strategy evaluation with CVaR (step D of `docs/presentation.md`).
+- SUAMECA's server omits its intermediate certificate; `data/suameca.py` adds the public
+  GeoTrust EV RSA CA G2 to the trust store so the Linux image can verify it.
+
 ## Superseded results
 
 Results computed on `ceyp-9c7c` certifications are no longer the reference:
