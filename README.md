@@ -46,8 +46,9 @@ Tres reglas guían todo el trabajo:
 | Caminata aleatoria, ARIMA, Ridge, GARCH y cambio de régimen | Hecho (1_3) |
 | Selección de variables (ruido y forward) y redes MLP, CNN, LSTM y GRU cuantílicas | Hecho (1_4) |
 | Comparación con pruebas (DM, Clark–West, Pesaran–Timmermann), intervalos y valor de negocio | Hecho (1_5) |
-| Pronóstico probabilístico de trayectorias y P(mejor día) | Pendiente |
-| Pipeline diario y prototipo en AWS | Pendiente |
+| Pronóstico probabilístico de trayectorias y P(mejor día) | Hecho (1_3, 1_5) |
+| Corrida diaria, API y aplicación web en Docker (local) | Hecho |
+| Despliegue en AWS | Pendiente |
 
 **Resultado en validación (2023–2024):** ningún modelo le gana a la caminata aleatoria en el
 pronóstico puntual, así que la persistencia queda como pronóstico de producción. La red
@@ -98,7 +99,8 @@ configs/README.md        Qué significa cada sección y clave de base.json
     1_5_predictions_comparison      Pruebas, intervalos, valor de negocio y modelo para producción
 02-industrialization/    Producción: paquete trm_forecast (ingesta, objetivo, predict)
 03-serving/              API (FastAPI); solo usa trm_forecast.predict
-04-application/          Tablero (Streamlit); habla con la API por HTTP
+04-application/          Aplicación web (Vue, como Labsoft); habla con la API por HTTP
+docker-compose.yml       Corrida diaria, API y aplicación web en local
 05-deployment/           Despliegue en AWS
 docs/technical-notes.md  Detalle técnico de cada experimento y sus resultados
 ```
@@ -122,11 +124,23 @@ for nb in 1_1_raw_data_profiling 1_2_raw_data_processing 1_3_dataset_statistical
 done
 ```
 
-La API y el tablero:
+La aplicación completa en local, con Docker (Docker Desktop encendido):
 
 ```bash
-uv run uvicorn api:app --app-dir 03-serving
-uv run streamlit run 04-application/dashboard.py
+docker compose up --build
+```
+
+Abre http://localhost:8090. Al arrancar, el servicio `batch` descarga la TRM (datos.gov.co) y los
+indicadores de FRED (con `FRED_API_KEY` de `.env`, que nunca entra a la imagen), simula los
+próximos 10 días hábiles y escribe `00-data/processed/daily_forecast.json`; luego repite cada día a
+las 6:00 (hora de Colombia). La API queda en http://localhost:8000/api/forecast.
+
+Sin Docker, por partes:
+
+```bash
+uv run python -m trm_forecast.pipeline.daily_run   # una corrida del batch
+uv run uvicorn api:app --app-dir 03-serving        # API en :8000
+cd 04-application && npm ci && npm run dev          # app en :5173
 ```
 
 ## Alcance

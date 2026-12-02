@@ -65,10 +65,11 @@ los resuelve el cronograma del curso]`.
   - Resultado en validación: la persistencia queda como pronóstico puntual y
     `cnn1d_w20_h64_forward` para los intervalos.
 - **Pendiente:**
-  - Trayectorias conjuntas, P(mejor día) y Brier; caminata aleatoria con bootstrap y GARCH simulado.
   - MASE.
   - ARIMAX y GJR-GARCH.
-  - Pipeline diario y app en AWS.
+  - Despliegue en AWS (`05-deployment/`).
+- **Hecho el 2026-12-01 (app):** corrida diaria (02, trayectorias EWMA sin deriva), API (03) y
+  aplicación Vue (04), dockerizadas con `docker-compose.yml` en la raíz.
 - **Más detalle:** `README.md` (estado) y `docs/technical-notes.md` (resultados por experimento).
 
 ---
@@ -85,7 +86,7 @@ solo el prompt, no el harness (`django-code-reviewer.md`, sección "Commands you
 |---|---|---|
 | `agents/django-code-reviewer.md` | Revisa el Python de `03-serving`, `02-industrialization` y `01-experimentation/utils`: correctitud de punta a punta, integridad de datos, prácticas Django/DRF, seguridad (sin `.env` ni secretos en Git), rendimiento y fidelidad entre pipeline y notebooks. Reporte por severidad (High/Medium/Low), menos de 600 palabras | **Adaptar** como `python-code-reviewer`: conservar el método, el formato del reporte y las revisiones de seguridad, integridad y rendimiento; quitar Django; agregar la revisión de fuga temporal (sección 6) |
 | `agents/notebook-style-reviewer.md` | Revisa notebooks contra las reglas N1–N14 (`rules/notebooks.md`) leyendo el JSON con un script; produce una tabla por notebook y regla | **Adaptar** como `notebook-style-reviewer` con las reglas de la sección 3.3 |
-| `agents/ui-coherence-reviewer.md` | Coherencia visual y UX de la app Vue (`04-application`) contra `design-system.md` | **No aplica**: la app de este repo es FastAPI + Streamlit, no Vue (`app/api.py`, `app/dashboard.py`, extra `app` de `pyproject.toml`) |
+| `agents/ui-coherence-reviewer.md` | Coherencia visual y UX de la app Vue (`04-application`) contra `design-system.md` | **Aplica** desde el 2026-12-01: `04-application` es Vue como en Labsoft (decisión de Santiago). Revisar contra `labsoft-gait/.claude/rules/frontend/design-system.md`, sin login ni pacientes |
 
 ### Reglas de Labsoft (`Repos/labsoft-gait/.claude/rules/`)
 
@@ -253,12 +254,14 @@ trm-forecasting-risk/
 │   ├── src/trm_forecast/
 │   │   ├── paths.py          # project_root() y load_config()
 │   │   ├── data/             # ingesta, validación, lectores BanRep/FRED, calendario, target.py
-│   │   ├── features/         # alineación de exógenas al origen (as-of)
-│   │   ├── models/           # baseline; aquí llega el modelo promovido desde 01
-│   │   ├── predict.py        # forecast(): la única interfaz que usa 03
-│   │   └── pipeline/         # corrida diaria (escribe el pronóstico)
-├── 03-serving/               # API (FastAPI); solo importa trm_forecast.predict
-├── 04-application/           # dashboard (Streamlit); habla con 03 por HTTP, no importa paquetes
+│   │   ├── features/         # exógenas al origen (as-of) e insights descriptivos (insights.py)
+│   │   ├── models/           # promovidos desde 01: trajectories.py, settlement.py; baseline
+│   │   ├── predict.py        # lee el pronóstico diario: la única interfaz que usa 03
+│   │   └── pipeline/         # daily_run.py: descarga, simula y escribe daily_forecast.json
+│   └── Dockerfile            # servicio batch
+├── 03-serving/               # API (FastAPI, api.py + Dockerfile); solo importa trm_forecast.predict
+├── 04-application/           # app Vue 3 + TS + Chart.js (como Labsoft); habla con 03 por HTTP
+├── docker-compose.yml        # batch (02), api (03, :8000) y frontend (04, :8090)
 ├── 05-deployment/            # despliegue AWS (hoy solo README)
 └── docs/
     ├── technical-notes.md    # resultados y supuestos por experimento
@@ -272,12 +275,12 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 **Zonas independientes (decisión de Santiago, 2026-12-01)**
 - 01 es un sandbox: allí se prueba todo con su propio paquete `utils`. Nunca importa `trm_forecast`.
 - 02 es producción: solo lo que necesita el pronóstico diario (ingesta, target, features al origen,
-  el modelo promovido y `predict.forecast`). Nunca importa `utils`.
+  el modelo promovido y `predict`). Nunca importa `utils`.
 - Promoción en una sola dirección, 01 → 02: cuando el notebook 1_5 elige un modelo, su código se
   copia a 02. Las copias pueden divergir; 02 no se sincroniza con 01 (a diferencia
   de Labsoft, donde `utils/` de 01 y 02 son idénticos).
 - 03 solo importa `trm_forecast.predict`; nada de entrenamiento ni evaluación. 04 solo habla con 03
-  por HTTP (`TRM_API_URL`).
+  por HTTP (`/api/`, `VITE_API_URL`).
 - Verificación: `grep -r "from utils" 02-industrialization 03-serving` y
   `grep -r trm_forecast 01-experimentation` deben salir vacíos.
 

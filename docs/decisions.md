@@ -103,3 +103,23 @@ Una entrada por decisión de diseño: fecha, decisión, alternativas, evidencia 
 - **Alternativas.** Constantes en cada módulo (se pierde la fuente única que comparten 01, 02 y los
   notebooks) o varios JSON por tema.
 - **Quién.** Santiago.
+
+## 2026-12-01 · Aplicación: modelo servido, fuentes y frontend
+
+- **Decisión.**
+  - La app sirve las trayectorias EWMA sin deriva (`paths_ewma` de 1_3 y 1_5): 2000 escenarios
+    por día, con los que la API calcula P(mejor día), el día recomendado (regla de 1_5 con
+    `trajectories.min_edge`) y el rango de pesos para el monto del cliente.
+  - La corrida diaria descarga la TRM de datos.gov.co (`ceyp-9c7c`, sin clave) y los indicadores
+    de FRED con `FRED_API_KEY` (en tiempo de ejecución, nunca en la imagen). Sin la clave, el
+    pronóstico corre igual y la app no muestra los indicadores.
+  - El frontend es Vue 3 + TypeScript + Chart.js con las reglas de frontend de Labsoft, sin login.
+    Reemplaza el tablero de Streamlit.
+- **Alternativas.** Persistencia + intervalos de `cnn1d_w20_h64_forward` (necesita torch y los
+  pesos en producción, y no da P(mejor día)); solo la TRM, sin indicadores; mantener Streamlit.
+- **Evidencia.** Notebooks 1_3 y 1_5 en validación (2023–2024): las trayectorias sin deriva cubren
+  74–77 % del rango del 80 %, y la regla de liquidación siempre elige el día 1 (ningún modelo
+  supera a la caminata aleatoria).
+- **Pendiente.** Los insights son correlaciones descriptivas de los últimos 500 días emparejados,
+  no causas, y la app lo dice. "Día 1" sigue siendo el siguiente día hábil (decisión abierta 3).
+- **Quién.** Santiago.

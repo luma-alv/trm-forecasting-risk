@@ -14,9 +14,9 @@ the repo root; read it first. If this skill and `CLAUDE.md` disagree, `CLAUDE.md
 |---|---|---|---|
 | `00-data/` | `raw/`, `interim/`, `processed/` (the model dataset), `models/` | — | only `.gitkeep` |
 | `01-experimentation/` | sandbox: package `utils/`, notebooks `1_1`…`1_5`, `reports/`, `mlruns/` (ignored) | only `utils` and third-party libraries | yes, except `mlruns/` |
-| `02-industrialization/` | production package `trm_forecast` (ingestion, target, features at the origin, promoted model, `predict.forecast`, daily pipeline) | only `trm_forecast` | yes |
+| `02-industrialization/` | production package `trm_forecast` (ingestion, target, features at the origin, promoted model, `predict`, daily pipeline, `Dockerfile`) | only `trm_forecast` | yes |
 | `03-serving/` | FastAPI | only `trm_forecast.predict` | yes |
-| `04-application/` | Streamlit | nothing from the project; calls 03 over HTTP (`TRM_API_URL`) | yes |
+| `04-application/` | Vue 3 + TS + Chart.js app, Labsoft's frontend rules without login | nothing from the project; calls 03 over HTTP (`/api/`) | yes, except `node_modules/` and `dist/` |
 | `05-deployment/` | AWS deployment | — | yes |
 | root | `configs/base.json` (single source of parameters), `docs/`, `CLAUDE.md`, `README.md`, `.claude/`, workspace `pyproject.toml` and `uv.lock` | — | yes |
 
@@ -28,7 +28,7 @@ the repo root; read it first. If this skill and `CLAUDE.md` disagree, `CLAUDE.md
     `grep -r trm_forecast 01-experimentation`; both must be empty.
 - **Promotion:**
   - When notebook `1_5` chooses a model, copy its code from `01-experimentation/utils`
-    into `02-industrialization/src/trm_forecast`, and make `predict.forecast` call it.
+    into `02-industrialization/src/trm_forecast`, and make `pipeline.daily_run` and `predict` use it.
   - Promotion is one-way, 01 → 02, and the copies may diverge.
 - **Paths:**
   - Paths in `configs/base.json` are relative to the repo root.
