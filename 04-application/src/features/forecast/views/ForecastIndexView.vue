@@ -7,10 +7,12 @@ import ForecastCandleChart from '@/features/forecast/components/ForecastCandleCh
 import ForecastScenarioChart from '@/features/forecast/components/ForecastScenarioChart.vue';
 import SettlementBestDayChart from '@/features/forecast/components/SettlementBestDayChart.vue';
 import SettlementGainChart from '@/features/forecast/components/SettlementGainChart.vue';
+import TargetReachChart from '@/features/forecast/components/TargetReachChart.vue';
 import { OPERATION_ENUM_OPTIONS } from '@/features/forecast/enums/operationEnum.js';
 import type ForecastInterface from '@/features/forecast/interfaces/ForecastInterface.js';
 import type SettlementInterface from '@/features/forecast/interfaces/SettlementInterface.js';
 import type { SettlementRequest } from '@/features/forecast/interfaces/SettlementInterface.js';
+import type TargetInterface from '@/features/forecast/interfaces/TargetInterface.js';
 import ForecastService from '@/features/forecast/services/ForecastService.js';
 import ForecastChartUtil from '@/features/forecast/utils/ForecastChartUtil.js';
 import ForecastInsightUtil from '@/features/forecast/utils/ForecastInsightUtil.js';
@@ -26,6 +28,10 @@ const actionErrorMessage = ref('');
 const forecast = ref<ForecastInterface | null>(null);
 const settlement = ref<SettlementInterface | null>(null);
 const form = ref<SettlementRequest>({ operation: 'import', usd_amount: 100000, window_days: 10 });
+const target = ref<TargetInterface | null>(null);
+const targetTrm = ref<number | null>(null);
+const targetCalculating = ref(false);
+const targetErrorMessage = ref('');
 
 // constants
 const HISTORY_WEEKS = 20;
@@ -37,6 +43,9 @@ const LIKELY_BEST_DAY = 0.5;
 // between these shares of scenarios going up, up and down are about as likely
 const EVEN_ODDS_LOW = 0.45;
 const EVEN_ODDS_HIGH = 0.55;
+// the suggested price target: this share better than today's TRM, rounded to whole tens
+const DEFAULT_TARGET_PCT = 1.5;
+const TARGET_ROUNDING = 10;
 
 // selectors
 const context = computed(() => {
@@ -56,6 +65,30 @@ const recommendedDay = computed(() =>
 );
 
 const lastDay = computed(() => settlement.value?.days[settlement.value.days.length - 1]);
+
+const forwardMarkers = computed(() => {
+  const levels = forecast.value?.forward.levels;
+  if (forecast.value?.forward.status !== 'ok' || !levels) {
+    return null;
+  }
+  return levels.slice(0, windowForecastDays.value.length);
+});
+
+const forwardTitle = computed(() => {
+  const day = lastDay.value;
+  if (!day || day.forward_trm === null) {
+    return '';
+  }
+  return `Fija hoy $ ${NumberFormatUtil.formatTrm(day.forward_trm)} para el ${DateFormatUtil.formatDay(day.date)}`;
+});
+
+const targetTitle = computed(() => {
+  const plan = target.value;
+  if (!plan) {
+    return '';
+  }
+  return `Tu orden a $ ${NumberFormatUtil.formatNumber(plan.target_trm, 2)} se ejecuta en ${NumberFormatUtil.formatProbability(plan.p_reach)} de los escenarios`;
+});
 
 const windowForecastDays = computed(() => {
   if (!forecast.value) {
@@ -195,8 +228,44 @@ async function calculate() {
       'No pudimos calcular tu operación. Verifica los datos.',
     );
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
   } finally {
     calculating.value = false;
+  }
+  // a new operation needs a target on its own side of today's TRM
+  if (targetTrm.value === null || target.value?.operation !== form.value.operation) {
+    targetTrm.value = defaultTarget();
+  }
+  await calculateTarget();
+}
+
+function defaultTarget(): number | null {
+  if (!forecast.value) {
+    return null;
+  }
+  const direction = form.value.operation === 'export' ? 1 : -1;
+  const level = forecast.value.origin_trm * (1 + (direction * DEFAULT_TARGET_PCT) / 100);
+  return Math.round(level / TARGET_ROUNDING) * TARGET_ROUNDING;
+}
+
+async function calculateTarget() {
+  targetCalculating.value = true;
+  targetErrorMessage.value = '';
+  try {
+    target.value = await ForecastService.getTarget({
+      operation: form.value.operation,
+      usd_amount: form.value.usd_amount,
+      target_trm: targetTrm.value,
+      window_days: form.value.window_days,
+    });
+  } catch (error: unknown) {
+    target.value = null;
+    targetErrorMessage.value = ForecastService.getApiErrorMessage(
+      error,
+      'No pudimos calcular tu precio objetivo. Verifica el valor.',
+    );
+  } finally {
+    targetCalculating.value = false;
   }
 }
 
@@ -352,6 +421,131 @@ function pUpOf(horizon: number): number {
         </section>
 
         <div class="row g-4">
+          <!-- indicative forward -->
+          <section class="col-lg-5">
+            <div class="app-card h-100">
+              <div class="card-body p-4">
+                <p class="stat-label mb-1">
+                  <i class="fas fa-lock me-1" aria-hidden="true"></i>Elimina el riesgo
+                </p>
+                <template v-if="lastDay && lastDay.forward_trm !== null">
+                  <h2 class="h5 fw-bold mb-3">{{ forwardTitle }}</h2>
+                  <p class="stat-value mb-0">
+                    {{ NumberFormatUtil.formatCop(lastDay.forward_cop ?? 0) }}
+                  </p>
+                  <p class="small text-secondary mb-3">
+                    {{ isImport ? 'Pagarías' : 'Recibirías' }} con un forward a
+                    {{ lastDay.horizon }} {{ lastDay.horizon === 1 ? 'día hábil' : 'días hábiles' }}
+                  </p>
+                  <ul class="list-unstyled small d-grid gap-2 mb-3">
+                    <li>
+                      <i class="fas fa-shield-halved text-up me-2" aria-hidden="true"></i>
+                      Sin importar cómo se mueva el dólar
+                    </li>
+                    <li>
+                      <i class="fas fa-scale-balanced text-secondary me-2" aria-hidden="true"></i>
+                      Esperar sin cubrirte le gana al forward en
+                      {{ NumberFormatUtil.formatProbability(lastDay.p_beats_forward ?? 0) }} de los
+                      escenarios
+                    </li>
+                    <li>
+                      <i class="fas fa-percent text-secondary me-2" aria-hidden="true"></i>
+                      Sale de las tasas: IBR
+                      {{ NumberFormatUtil.formatPercent(forecast.forward.cop_rate_pct ?? 0) }} vs.
+                      Fed {{ NumberFormatUtil.formatPercent(forecast.forward.usd_rate_pct ?? 0) }}
+                    </li>
+                  </ul>
+                  <p class="small text-secondary mb-0">
+                    Indicativo: tu banco agrega su margen. No es un pronóstico: es lo que cuesta
+                    tener pesos en vez de dólares hasta ese día.
+                  </p>
+                </template>
+                <template v-else>
+                  <h2 class="h5 fw-bold mb-2">Pide a tu banco un forward</h2>
+                  <p class="text-secondary small mb-0">
+                    Hoy no pudimos calcular el forward indicativo (faltan las tasas de interés).
+                  </p>
+                </template>
+              </div>
+            </div>
+          </section>
+
+          <!-- price target -->
+          <section class="col-lg-7">
+            <div class="app-card h-100">
+              <div class="card-body p-4">
+                <p class="stat-label mb-1">
+                  <i class="fas fa-bullseye me-1" aria-hidden="true"></i>Pon un precio objetivo
+                </p>
+                <h2 class="h5 fw-bold mb-3">
+                  {{ targetTitle || 'Elige la TRM a la que quieres liquidar' }}
+                </h2>
+                <form
+                  class="d-flex flex-wrap align-items-end gap-2 mb-3"
+                  @submit.prevent="calculateTarget"
+                >
+                  <div>
+                    <label class="form-label small fw-semibold mb-1" for="target_trm">
+                      {{ isImport ? 'Comprar' : 'Vender' }} si la TRM llega a
+                    </label>
+                    <input
+                      id="target_trm"
+                      v-model.number="targetTrm"
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="form-control rounded-3"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    class="btn btn-brand rounded-3 px-3"
+                    :disabled="targetCalculating"
+                  >
+                    {{ targetCalculating ? 'Calculando…' : 'Probar' }}
+                  </button>
+                </form>
+                <p v-if="targetErrorMessage" class="text-danger small mb-0">
+                  {{ targetErrorMessage }}
+                </p>
+                <template v-else-if="target">
+                  <TargetReachChart :target="target" />
+                  <div class="row g-3 mt-1">
+                    <div class="col-sm-6">
+                      <p class="stat-label mb-1">Resultado esperado vs. hoy</p>
+                      <p
+                        class="stat-value mb-0"
+                        :class="target.expected_gain_cop >= 0 ? 'text-up' : 'text-down'"
+                      >
+                        {{ NumberFormatUtil.formatSignedCopMillions(target.expected_gain_cop) }}
+                      </p>
+                    </div>
+                    <div class="col-sm-6">
+                      <p class="stat-label mb-1">Mejor / peor caso</p>
+                      <p class="stat-value mb-0">
+                        <span class="text-up">{{
+                          NumberFormatUtil.formatSignedCopMillions(target.gain_high_cop)
+                        }}</span>
+                        <span class="text-secondary fw-normal"> / </span>
+                        <span class="text-down">{{
+                          NumberFormatUtil.formatSignedCopMillions(target.gain_low_cop)
+                        }}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <p class="small text-secondary mb-0 mt-2">
+                    Si no se alcanza, liquidas el día {{ target.window_days }}. Ganas frente a
+                    liquidar hoy en {{ NumberFormatUtil.formatProbability(target.p_gain) }} de los
+                    escenarios.
+                  </p>
+                </template>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="row g-4">
           <!-- scenarios -->
           <section class="col-lg-6">
             <div class="app-card h-100">
@@ -399,11 +593,13 @@ function pUpOf(horizon: number): number {
                   <span class="legend-dot legend-up"></span>Por encima de la TRM vigente
                   <span class="legend-dot legend-down ms-3"></span>Por debajo · caja: 1 de 2
                   escenarios, línea: 9 de 10
+                  <template v-if="forwardMarkers"> · punto: forward</template>
                 </p>
                 <ForecastCandleChart
                   :candles="forecastCandles"
                   :reference="forecast.origin_trm"
                   reference-label="TRM vigente"
+                  :markers="forwardMarkers"
                   description="Rango probable de la TRM en los próximos días hábiles"
                 />
               </div>
@@ -451,6 +647,7 @@ function pUpOf(horizon: number): number {
                 <tr>
                   <th class="px-4 py-3 header-cell border-0">Día</th>
                   <th class="px-4 py-3 header-cell border-0">TRM probable (9 de 10)</th>
+                  <th class="px-4 py-3 header-cell border-0">Forward</th>
                   <th class="px-4 py-3 header-cell border-0">El dólar sube en</th>
                   <th class="px-4 py-3 header-cell border-0">Opción de ser el mejor</th>
                   <th class="px-4 py-3 header-cell border-0">Mejor / peor caso vs. día 1</th>
@@ -473,6 +670,11 @@ function pUpOf(horizon: number): number {
                   <td class="px-4 text-nowrap">
                     {{ NumberFormatUtil.formatTrm(day.cop_low / settlement.usd_amount) }} –
                     {{ NumberFormatUtil.formatTrm(day.cop_high / settlement.usd_amount) }}
+                  </td>
+                  <td class="px-4">
+                    {{
+                      day.forward_trm === null ? '—' : NumberFormatUtil.formatTrm(day.forward_trm)
+                    }}
                   </td>
                   <td class="px-4" :class="pUpOf(day.horizon) >= 0.5 ? 'text-up' : 'text-down'">
                     {{ NumberFormatUtil.formatProbability(pUpOf(day.horizon)) }}

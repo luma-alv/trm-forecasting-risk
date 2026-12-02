@@ -16,6 +16,11 @@ export type SettlementDay = {
   gain_low_cop: number;
   gain_high_cop: number;
   p_gain: number;
+  // indicative forward for that day; null when the batch could not compute it
+  forward_trm: number | null;
+  forward_cop: number | null;
+  // share of scenarios where waiting unhedged ends better than the forward
+  p_beats_forward: number | null;
 };
 
 // main interface

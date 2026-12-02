@@ -29,6 +29,8 @@ type Props = {
   candles: Candle[];
   reference?: number | null;
   referenceLabel?: string;
+  // one dark dot per candle (e.g. the indicative forward of each day)
+  markers?: number[] | null;
   description: string;
 };
 
@@ -36,6 +38,7 @@ type Props = {
 const props = withDefaults(defineProps<Props>(), {
   reference: null,
   referenceLabel: '',
+  markers: null,
 });
 
 // reactive variables
@@ -48,7 +51,7 @@ const DOWN_BODY_DATASET = 3;
 
 // watchers
 watch(
-  () => [props.candles, props.reference],
+  () => [props.candles, props.reference, props.markers],
   () => draw(),
 );
 
@@ -83,6 +86,9 @@ function draw() {
     plugins.push(
       ForecastChartUtil.referenceLine<'bar'>('reference', props.reference, props.referenceLabel),
     );
+  }
+  if (props.markers) {
+    plugins.push(ForecastChartUtil.markers('markers', props.markers));
   }
   const wick = (candle: Candle): [number, number] => [candle.low, candle.high];
   const body = (candle: Candle): [number, number] => [candle.bodyLow, candle.bodyHigh];

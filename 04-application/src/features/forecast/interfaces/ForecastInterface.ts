@@ -31,6 +31,17 @@ export type DriverSummary = {
   correlation_days: number;
 };
 
+export type ForwardInfo = {
+  // ok, missing_key or error
+  status: string;
+  cop_rate_pct?: number;
+  cop_rate_date?: string;
+  usd_rate_pct?: number;
+  usd_rate_date?: string;
+  // one forward rate per settlement day
+  levels?: number[];
+};
+
 // main interface
 export default interface ForecastInterface {
   generated_at: string;
@@ -43,6 +54,7 @@ export default interface ForecastInterface {
   // a few simulated TRM paths (one value per settlement day) to draw
   sample_paths: number[][];
   trm_summary: TrmSummary;
+  forward: ForwardInfo;
   drivers_status: string;
   drivers: DriverSummary[];
 }

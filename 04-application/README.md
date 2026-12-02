@@ -20,6 +20,10 @@ lo que devuelve la API.
   - velas del rango probable de la TRM por día;
   - la probabilidad de que cada día sea el mejor;
   - cuánto puede ganar o perder si espera, con la tabla día a día;
+  - el forward indicativo: lo que puede fijar hoy por día (puntos sobre las velas y columna de la
+    tabla), con las tasas que lo producen;
+  - un precio objetivo: la probabilidad de que la TRM lo toque en la ventana, día a día, y el
+    resultado frente a liquidar hoy (`/api/target`);
   - el contexto del mercado (TRM, petróleo, Nasdaq, monedas de la región) y las velas semanales de
     las últimas semanas.
 
