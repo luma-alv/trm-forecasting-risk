@@ -221,7 +221,7 @@ def align_fred(
 
     ``series`` maps series ids to latest-vintage ``date``/``value`` frames and
     ``first_releases`` maps (some of) them to ALFRED first-release dates.
-    ``settings`` is the ``fred`` section of ``configs/base.yaml``. Each value
+    ``settings`` is the ``fred`` section of ``configs/base.json``. Each value
     is used from its first release + ``use_delay_days`` when ALFRED tracks it,
     otherwise from its date + the weekday fallback lag.
     """

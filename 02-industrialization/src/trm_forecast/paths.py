@@ -1,19 +1,20 @@
 """Locate the repository root and read the shared configuration.
 
 The repository root is the first directory, from a starting directory upwards, that contains
-``configs/base.yaml``. Every path written in that file (``00-data/...``) is relative to the root,
+``configs/base.json``. Every path written in that file (``00-data/...``) is relative to the root,
 so commands work the same from the root, from ``02-industrialization`` or from a notebook folder.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-CONFIG_RELATIVE_PATH = Path("configs") / "base.yaml"
+CONFIG_RELATIVE_PATH = Path("configs") / "base.json"
 
 
 def project_root(start: Path | str | None = None) -> Path:
-    """Return the nearest directory at or above ``start`` that holds ``configs/base.yaml``."""
+    """Return the nearest directory at or above ``start`` that holds ``configs/base.json``."""
     here = Path(start).resolve() if start is not None else Path.cwd().resolve()
     for candidate in (here, *here.parents):
         if (candidate / CONFIG_RELATIVE_PATH).is_file():
@@ -22,9 +23,7 @@ def project_root(start: Path | str | None = None) -> Path:
 
 
 def load_config(root: Path | None = None) -> dict:
-    """Read ``configs/base.yaml`` from the repository root."""
-    import yaml
-
+    """Read ``configs/base.json`` from the repository root."""
     base = root if root is not None else project_root()
     with open(base / CONFIG_RELATIVE_PATH, encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
+        return json.load(handle)

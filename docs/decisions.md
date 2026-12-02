@@ -83,3 +83,23 @@ Una entrada por decisión de diseño: fecha, decisión, alternativas, evidencia 
   leer los `.xls` de comercio exterior de BanRep (`sec_ext_009`, `sec_ext_010`).
 - **Alternativas.** Pedir los archivos en `.xlsx` o convertirlos a mano.
 - **Quién.** Santiago (aprobada en la sesión con Claude).
+
+## 2026-12-01 · Sin pruebas automáticas
+
+- **Decisión.** Se borran `01-experimentation/tests`, `02-industrialization/tests` y
+  `03-serving/tests` (36 archivos), y `pytest` (y `httpx`, que solo usaban las pruebas de la API)
+  de las dependencias. Reemplaza la regla de CLAUDE.md §3.2 que las hacía obligatorias.
+- **Por qué.** Carga cognitiva: mantenerlas no es prioridad en esta etapa.
+- **Riesgo.** Una fuga temporal o un error en una métrica ya no lo detecta nada automático. Se
+  compensa con `leakage-reviewer` y con la ejecución completa de los notebooks. Las pruebas siguen
+  en el historial de Git si se quieren recuperar.
+- **Quién.** Santiago.
+
+## 2026-12-01 · Configuración en JSON
+
+- **Decisión.** `configs/base.yaml` pasa a `configs/base.json`, con las mismas secciones y valores;
+  sus comentarios pasan a `configs/README.md`. Se quita la dependencia `PyYAML`; `load_config()` usa
+  `json` de la librería estándar.
+- **Alternativas.** Constantes en cada módulo (se pierde la fuente única que comparten 01, 02 y los
+  notebooks) o varios JSON por tema.
+- **Quién.** Santiago.

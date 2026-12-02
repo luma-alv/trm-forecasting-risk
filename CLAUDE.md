@@ -92,7 +92,7 @@ solo el prompt, no el harness (`django-code-reviewer.md`, sección "Commands you
 | Archivo | ¿Aplica? |
 |---|---|
 | `rules/commits.md` | **Sí**, con scopes propios (sección 5). Se quita `/story`: no existe (no hay `labsoft-gait/.claude/commands/` ni `~/.claude/commands/`) |
-| `rules/python.md` | **Parcial** (sección 3.1). Diferencia deliberada: Labsoft dice "No automated tests (project rule)"; aquí las pruebas son obligatorias (sección 3.2) |
+| `rules/python.md` | **Parcial** (sección 3.1). Tampoco hay pruebas automáticas aquí desde el 2026-12-01, como en Labsoft (sección 3.2) |
 | `rules/notebooks.md` | **Adaptado** (sección 3.3) |
 | `rules/project-structure.md` | **Sí**: zonas `00-data` … `05-deployment` desde el 2026-12-01 (sección 4), con las adaptaciones allí marcadas |
 | `rules/frontend/*.md` | No |
@@ -118,14 +118,14 @@ solo el prompt, no el harness (`django-code-reviewer.md`, sección "Commands you
 ### Configuración de este repo (`.claude/`, versionada: aplica a todo el equipo)
 
 - `.claude/settings.json`: `deny` para leer o editar `.env` (y comandos de shell que lo imprimen) y
-  para editar `00-data/raw/**`; `ask` para editar `configs/base.yaml`. Las reglas `Bash(...)` son un
+  para editar `00-data/raw/**`; `ask` para editar `configs/base.json`. Las reglas `Bash(...)` son un
   filtro por patrón y se pueden eludir: la regla fuerte es `Read(.env)` en `deny`.
 - `.claude/skills/` (adaptadas de `gait-*`; remiten a este archivo): `trm-project-structure`
   (sección 4), `trm-python-style` (3.1 y 3.2), `trm-notebook-style` (3.3) y `trm-commits` (5).
 
 ### Agentes de este repo (`.claude/agents/`)
 
-Revisores de solo lectura con `tools: Read, Grep, Glob, Bash`; `Bash` solo para `ruff`, `pytest` y
+Revisores de solo lectura con `tools: Read, Grep, Glob, Bash`; `Bash` solo para `ruff` y
 comandos de Git que no cambian estado. Su primera fuente es este archivo.
 
 | Agente | Propósito |
@@ -140,7 +140,6 @@ comandos de Git que no cambian estado. Su primera fuente es este archivo.
 |---|---|
 | Python ≥ 3.10, `uv sync --all-packages --all-extras` (desde la raíz) | Instalación. **(adaptado)** Un workspace de uv con un solo `uv.lock` y un solo `.venv` en la raíz para las zonas 01–04 (Labsoft tiene un lock por zona). Verificar con `uv lock --check` (decisión del 2026-12-01) |
 | `ruff` | Linting y formato. `line-length = 100` en el `pyproject.toml` de la raíz; `uv run ruff check .` desde la raíz |
-| `pytest` | Pruebas por zona: `cd 01-experimentation && uv run pytest` (sandbox, `utils`), `cd 02-industrialization && uv run pytest` (producción) y `cd 03-serving && uv run pytest` (API) |
 | `jupyter nbconvert --execute` | Ejecución de notebooks: `uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/<nb>` |
 | PyTorch + MLflow | Redes profundas en `01-experimentation` (decisión del 2026-12-01: PyTorch reemplaza a TensorFlow, como en el curso si7011) |
 | Fuentes de datos | API FRED/ALFRED (`FRED_API_KEY` en `.env`), datos.gov.co Socrata (`ceyp-9c7c`), exportaciones manuales de SUAMECA |
@@ -173,7 +172,7 @@ comandos de Git que no cambian estado. Su primera fuente es este archivo.
 - **Validación estricta:** errores explícitos (`DataValidationError`, `DuplicateDateError`). Nada de
   imputar, deduplicar ni eliminar en silencio. Un valor faltante sigue siendo `NaN`.
 - **Configuración:** parámetros, rutas, particiones, horizontes, semillas y umbrales viven en
-  `configs/base.yaml` (Labsoft los pide como constantes con nombre; aquí la fuente es la
+  `configs/base.json` (Labsoft los pide como constantes con nombre; aquí la fuente es la
   configuración). Nada de números mágicos en el código. Los secretos van solo en `.env` (`FRED_API_KEY`): nunca en
   la configuración ni en los logs; los parámetros de las peticiones se redactan antes de devolverlos
   o guardarlos (`fred._redact`).
@@ -181,31 +180,26 @@ comandos de Git que no cambian estado. Su primera fuente es este archivo.
   permite en los puntos de entrada CLI (`python -m trm_forecast.data.fred ...`). Las funciones
   devuelven reportes (dataclasses o DataFrames) en vez de imprimir.
 - **Rutas:** usa `pathlib`, construidas desde la raíz del proyecto (`paths.project_root()` en `utils` y en `trm_forecast`,
-  que busca `configs/base.yaml` hacia arriba) y la configuración (`load_config()`). Las rutas de
-  `configs/base.yaml` son relativas a la raíz. Nunca rutas absolutas ni relativas al directorio de trabajo.
+  que busca `configs/base.json` hacia arriba) y la configuración (`load_config()`). Las rutas de
+  `configs/base.json` son relativas a la raíz. Nunca rutas absolutas ni relativas al directorio de trabajo.
 - **Dependencias pesadas:** `statsmodels`, `arch` y `torch` van en el extra `models` y se
   importan dentro de la función que las usa.
 - **Idioma:** código, identificadores, docstrings y notebooks en inglés. `README.md` y los documentos
   para el equipo en español.
 
+### 3.2 Pruebas
 
-
-**(adaptado, diferencia deliberada)** Labsoft no tiene pruebas automáticas por regla de proyecto
-(`rules/python.md`: "No automated tests (project rule)"; `AGENTS.md`, "Scope"). **Aquí sí son
-obligatorias**: la fuga temporal no se ve a ojo y un error en una métrica cambia todos los resultados.
-- Un archivo `test_<módulo>.py` por módulo. **Hoy no se cumple** (17 archivos en `tests/`). Sin
-  archivo propio: `evaluation/metrics.py` (sin ninguna prueba, y lo importan `arima.py`,
-  `backtesting.py`, `persistence.py` y `ridge.py` de `evaluation/`: es el hueco más importante),
-  `evaluation/persistence.py` y `models/baseline.py` (solo probados de forma indirecta desde
-  `test_arima.py`, `test_temporal_protocol.py` y `test_backtesting.py`) y `pipeline/daily_run.py`.
-  De `metrics.py` solo `pinball_loss` e `interval_coverage` tienen prueba (en `test_sequence.py`).
-  `models/lstm.py` (esqueleto de Keras con fuga) se reemplazó por `models/sequence.py` el
-  2026-12-01. `[PENDIENTE: escribir esas pruebas]`.
-- Las pruebas no dependen de la red: las respuestas HTTP se inyectan, como en `tests/test_ingestion.py`
-  y `tests/test_fred.py`.
-- Toda función que construya features, alinee datos o produzca pronósticos lleva una **prueba de
-  fuga**: cambiar datos posteriores al origen no altera el resultado en el origen
-  (`tests/test_features.py`, `tests/test_exogenous.py`).
+**Sin pruebas automáticas por ahora (decisión de Santiago, 2026-12-01).** Se borraron las carpetas
+`tests/` de 01, 02 y 03 y `pytest` de las dependencias para reducir la carga cognitiva; queda igual
+que Labsoft (`rules/python.md`: "No automated tests (project rule)"). Mientras tanto:
+- No se crean carpetas `tests/` ni se agrega `pytest` sin preguntar.
+- La fuga temporal se revisa leyendo el código con `leakage-reviewer` en cada cambio de features,
+  alineación, modelos o evaluación.
+- Los notebooks son la verificación: corren de punta a punta (N10) e imprimen sus comparaciones
+  (N12, N13).
+- Si se vuelven a agregar, primero van `evaluation/metrics.py` y una prueba de fuga, sin red, por
+  cada función que construya features, alinee datos o produzca pronósticos: cambiar datos
+  posteriores al origen no altera el resultado en el origen.
 
 ### 3.3 Notebooks (`01-experimentation/notebooks/`), adaptado de `rules/notebooks.md`
 
@@ -217,10 +211,10 @@ es nuevo. N4, N5, N11, N12 y N14 de Labsoft dependen de sus zonas y del espejo e
 |---|---|
 | N1 | Nombre `1_N_<entrada>_<acción>.ipynb` como en Labsoft, uno por etapa: `1_1_raw_data_profiling`, `1_2_raw_data_processing`, `1_3_dataset_statistical_models`, `1_4_dataset_deep_learning`, `1_5_predictions_comparison` (decisión del 2026-12-01). Renombrar o agregar etapas requiere aprobación |
 | N2 | Celda 0 (markdown): título, las preguntas que responde y una tabla `\| Artifact \| Path \|` con entradas y salidas. Los cinco notebooks la tienen (2026-12-01) |
-| N3 | Celda 1: única celda de configuración. Imports y luego `project_root` (el primer padre con `configs/base.yaml`), `config = yaml.safe_load(configs/base.yaml)`, semillas y umbrales. No se agregan imports ni rutas después |
+| N3 | Celda 1: única celda de configuración. Imports y luego `project_root` (el primer padre con `configs/base.json`), `config = json.loads(configs/base.json)`, semillas y umbrales. No se agregan imports ni rutas después |
 | N4 | Los datos se leen de `00-data/` con rutas tomadas de la configuración. Nada absoluto |
 | N5 | Solo se escribe lo que declara la celda 0, y siempre en `00-data/processed/` o `01-experimentation/reports/` |
-| N6 | Una función usada por dos notebooks, o por el pipeline, va en `01-experimentation/utils/` (con su prueba); a 02 solo llega al promover el modelo. En los notebooks no se define lógica reutilizable (`def`) |
+| N6 | Una función usada por dos notebooks, o por el pipeline, va en `01-experimentation/utils/` ; a 02 solo llega al promover el modelo. En los notebooks no se define lógica reutilizable (`def`) |
 | N7 | Una celda `## N. Title` por paso, que explique el método y la decisión antes del código. Cierra con una sección `## Limitations` |
 | N8 | Celdas de código de ~90 líneas como máximo |
 | N9 | Inglés en markdown, identificadores y columnas |
@@ -242,7 +236,7 @@ trm-forecasting-risk/
 ├── README.md                 # mapa en español: qué hacemos, estado, datos, cómo correr
 ├── pyproject.toml            # workspace de uv (miembros 01–04) y configuración de ruff
 ├── uv.lock                   # dependencias fijadas de todo el workspace
-├── configs/base.yaml         # única fuente de parámetros; sus rutas son relativas a la raíz
+├── configs/                  # base.json: única fuente de parámetros (rutas relativas a la raíz); README.md: qué es cada clave
 ├── .claude/                  # settings.json (permisos), agents/ (revisores), skills/ (trm-*); versionado
 ├── .env                      # FRED_API_KEY (IGNORADO)
 ├── 00-data/                  # IGNORADO salvo .gitkeep (equivale al almacén de objetos, S3)
@@ -251,8 +245,7 @@ trm-forecasting-risk/
 │   ├── processed/            # features alineadas por origen (banrep_tes_features.csv, fred_features.csv)
 │   └── models/               # modelos entrenados para servir
 ├── 01-experimentation/       # SANDBOX: no importa nada de 02 (paquete `utils`, su pyproject)
-│   ├── utils/                # data, features, models, evaluation, business, paths (todo lo que se prueba)
-│   ├── tests/                # pruebas de utils, sin red
+│   ├── utils/                # data, features, models, evaluation, business, paths (lógica de los notebooks)
 │   ├── notebooks/            # 1_1 … 1_5 (sección 3.3)
 │   ├── reports/              # reportes versionados de los experimentos
 │   └── mlruns/               # seguimiento de MLflow (IGNORADO)
@@ -264,7 +257,6 @@ trm-forecasting-risk/
 │   │   ├── models/           # baseline; aquí llega el modelo promovido desde 01
 │   │   ├── predict.py        # forecast(): la única interfaz que usa 03
 │   │   └── pipeline/         # corrida diaria (escribe el pronóstico)
-│   └── tests/
 ├── 03-serving/               # API (FastAPI); solo importa trm_forecast.predict
 ├── 04-application/           # dashboard (Streamlit); habla con 03 por HTTP, no importa paquetes
 ├── 05-deployment/            # despliegue AWS (hoy solo README)
@@ -282,7 +274,7 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 - 02 es producción: solo lo que necesita el pronóstico diario (ingesta, target, features al origen,
   el modelo promovido y `predict.forecast`). Nunca importa `utils`.
 - Promoción en una sola dirección, 01 → 02: cuando el notebook 1_5 elige un modelo, su código se
-  copia a 02 con sus pruebas. Las copias pueden divergir; 02 no se sincroniza con 01 (a diferencia
+  copia a 02. Las copias pueden divergir; 02 no se sincroniza con 01 (a diferencia
   de Labsoft, donde `utils/` de 01 y 02 son idénticos).
 - 03 solo importa `trm_forecast.predict`; nada de entrenamiento ni evaluación. 04 solo habla con 03
   por HTTP (`TRM_API_URL`).
@@ -296,8 +288,8 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 
 **Principios de `rules/project-structure.md` que sí aplican**
 - *Un clon nuevo corre de punta a punta, y correrlo deja `git status` limpio.* Aquí solo se cumple
-  en parte: `00-data/` no se versiona y FRED exige `FRED_API_KEY`, así que un clon nuevo corre `ruff`
-  y `pytest`, pero no los notebooks, hasta descargar o copiar los datos.
+  en parte: `00-data/` no se versiona y FRED exige `FRED_API_KEY`, así que un clon nuevo corre `ruff`,
+  pero no los notebooks, hasta descargar o copiar los datos.
 - Exploración y código reutilizable separados: los notebooks orquestan y muestran; la lógica vive en
   `01-experimentation/utils/` (y la del modelo promovido, en `02-industrialization/src/`).
 - Un cambio de ruta, comando o salida actualiza el README que corresponda en el mismo PR.
@@ -319,7 +311,7 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 - `docs/technical-notes.md` y `README.md` cuando el cambio lo exige.
 
 **Pregunta antes de**
-- Cambiar particiones, `as_of_date`, horizontes o reglas de disponibilidad en `configs/base.yaml`.
+- Cambiar particiones, `as_of_date`, horizontes o reglas de disponibilidad en `configs/base.json`.
 - **Evaluar en el test** (2025+). Es una sola vez, con el modelo congelado.
 - Crear, mover o renombrar carpetas o notebooks, o cambiar la estructura de la sección 4.
 - Agregar dependencias.
@@ -341,14 +333,14 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 - Scopes de este repo: `data`, `features`, `models`, `evaluation`, `business`, `analysis`
   (notebooks), `pipeline`, `app`, `infra`, `docs`.
 - Un tema por commit. La salida de `ruff format` o `--fix` va sola en un commit `style`, con el
-  comando en el cuerpo. Los renombres van solos en `refactor`. Cada commit pasa `ruff` y `pytest`
-  por sí mismo.
+  comando en el cuerpo. Los renombres van solos en `refactor`. Cada commit pasa `ruff` por sí
+  mismo.
 - Antes de cada commit, `git status` debe mostrar solo los archivos del cambio: sin `00-data/`, sin
   `.env`, sin `mlruns/`, sin artefactos.
 
 **Cómo reportar**
-- Al terminar una tarea: qué cambió (archivos), qué se ejecutó y con qué resultado (pruebas,
-  notebooks, métricas con su partición) y qué quedó pendiente o supuesto.
+- Al terminar una tarea: qué cambió (archivos), qué se ejecutó y con qué resultado
+  (notebooks, métricas con su partición) y qué quedó pendiente o supuesto.
 - Los revisores reportan con el formato de Labsoft: High/Medium/Low, `archivo:línea`, escenario
   concreto de falla y arreglo mínimo, seguido de "Checked, no issues". Menos de 600 palabras.
 
@@ -390,7 +382,7 @@ resuelven sin preguntar)
 - Spread `[DECISIÓN ABIERTA: valor en COP/USD]`.
 - Denominador de MASE `[DECISIÓN ABIERTA: ver Métricas]`.
 
-**Particiones** (`configs/base.yaml → evaluation`)
+**Particiones** (`configs/base.json → evaluation`)
 - Train 2008-01-01 → 2022-12-31, validación 2023 → 2024, test 2025 → `as_of_date`.
 - Toda selección (orden, hiperparámetros, variables, regla de decisión) se hace en validación.
 - Para el test se vuelve a ajustar con train + validación y se evalúa una sola vez, con el modelo congelado.
@@ -468,6 +460,6 @@ estructurales y de series de tiempo). Nunca es razón para seguir ajustando hast
 - Script de verificación de clon nuevo `[POR CONFIRMAR: equivalente de
   labsoft-gait/scripts/verify_fresh_clone.sh]`. Ese script clona en una carpeta vacía, verifica los
   locks, corre cada zona, `ruff` y los notebooks, y termina exigiendo `git status` limpio. Aquí solo
-  podría cubrir `uv lock --check`, instalación, `ruff`, `pytest` y `git status`, porque `00-data/`
+  podría cubrir `uv lock --check`, instalación, `ruff` y `git status`, porque `00-data/`
   no se versiona.
 - Un resultado sin partición, orígenes y horizontes declarados no es un resultado.

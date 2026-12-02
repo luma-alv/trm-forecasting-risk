@@ -2,7 +2,7 @@
 
 Each row holds the target (``trm``, the TRM in force that business day, and ``known_value``) and,
 for every exogenous driver, the value known at the origin under the availability rules of
-``configs/base.yaml``: TES curve features with ``banrep.min_lag_days`` and FRED series from their
+``configs/base.json``: TES curve features with ``banrep.min_lag_days`` and FRED series from their
 ALFRED first release (or the weekday fallback lag). Levels, changes (``r_`` log returns, ``d_``
 differences) and ``age_days__`` columns are kept; a value that is too old is NaN, never filled.
 """
@@ -43,7 +43,7 @@ def build_model_dataset(
     fred_series, fred_first_releases:
         Latest-vintage FRED frames and ALFRED first-release dates per series id.
     banrep_settings, fred_settings:
-        The ``banrep`` and ``fred`` sections of ``configs/base.yaml``.
+        The ``banrep`` and ``fred`` sections of ``configs/base.json``.
     start:
         First origin (normally the start of the train partition).
     daily_rates:

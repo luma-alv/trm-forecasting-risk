@@ -86,16 +86,17 @@ El repositorio sigue las zonas de Labsoft Gait (detalle en `CLAUDE.md`, sección
 independientes: 01 es el sandbox donde se prueba todo y 02 tiene solo lo que va a producción.
 
 ```
-configs/base.yaml        Rutas, particiones y parámetros (las rutas son relativas a la raíz)
+configs/base.json        Rutas, particiones y parámetros (las rutas son relativas a la raíz)
+configs/README.md        Qué significa cada sección y clave de base.json
 00-data/                 Datos locales: raw, interim, processed, models (no se suben a Git)
-01-experimentation/      Sandbox: paquete utils, sus pruebas y los cinco notebooks
+01-experimentation/      Sandbox: paquete utils y los cinco notebooks
   notebooks/
     1_1_raw_data_profiling          Fuentes, objetivo y propiedades estadísticas
     1_2_raw_data_processing         Dataset del modelo: cada variable como se conocía en cada origen
     1_3_dataset_statistical_models  Persistencia, ARIMA, Ridge, GARCH y régimen en validación
     1_4_dataset_deep_learning       Selección de variables y redes (MLP, CNN, LSTM, GRU)
     1_5_predictions_comparison      Pruebas, intervalos, valor de negocio y modelo para producción
-02-industrialization/    Producción: paquete trm_forecast (ingesta, objetivo, predict) y pruebas
+02-industrialization/    Producción: paquete trm_forecast (ingesta, objetivo, predict)
 03-serving/              API (FastAPI); solo usa trm_forecast.predict
 04-application/          Tablero (Streamlit); habla con la API por HTTP
 05-deployment/           Despliegue en AWS
@@ -108,8 +109,7 @@ Todo se instala en un solo entorno con [uv](https://docs.astral.sh/uv/) desde la
 
 ```bash
 uv sync --all-packages --all-extras
-cd 01-experimentation && uv run pytest && cd ..
-cd 02-industrialization && uv run pytest && cd ..
+uv run ruff check .
 uv run python -m trm_forecast.data.fred          # descarga las series de FRED (FRED_API_KEY en .env)
 uv run python -m trm_forecast.data.fred --lags   # fechas de primera publicación (ALFRED)
 ```

@@ -56,7 +56,7 @@ def evaluate_trajectories(
     method:
         ``bootstrap``, ``ewma`` or ``garch`` (see ``utils.models.trajectories``).
     settings:
-        The ``trajectories`` section of ``configs/base.yaml`` (``n_paths``, ``seed``,
+        The ``trajectories`` section of ``configs/base.json`` (``n_paths``, ``seed``,
         ``ewma_decay``, ``warmup``, ``min_history``, ``martingale``).
     garch_settings:
         The ``garch`` section (``scale``, ``maxiter``, ``refit_frequency``); used by ``garch``.

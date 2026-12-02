@@ -537,7 +537,7 @@ def main(argv: list[str] | None = None) -> None:
         )
         table.to_csv(raw_dir / "publication_lags.csv")
         print(table.to_string())
-        print("\nfallback_min_lag_days for configs/base.yaml (Mon..Sun):")
+        print("\nfallback_min_lag_days for configs/base.json (Mon..Sun):")
         for series_id, row in table[list(WEEKDAYS)].astype(int).iterrows():
             print(f"    {series_id}: {row.tolist()}")
         return

@@ -1,0 +1,119 @@
+# configs/
+
+`base.json` es la única fuente de parámetros de todas las zonas. La leen `utils.paths.load_config()`
+(01), `trm_forecast.paths.load_config()` (02) y la celda de configuración de cada notebook. Las rutas
+son relativas a la raíz del repo. JSON no admite comentarios, así que la explicación de cada sección
+vive aquí. Si cambias una clave, actualiza este archivo en el mismo commit.
+
+Cambiar particiones, `as_of_date`, horizontes o reglas de disponibilidad requiere preguntar antes
+(CLAUDE.md, sección 5).
+
+## `data`
+
+- `target`: la serie objetivo de todos los modelos desde el 2026-12-01: la TRM vigente en cada día
+  hábil colombiano, construida desde `banrep.trm_daily_path` por `data/target.business_day_trm`
+  (decisión abierta 1, resuelta).
+- `dataset_path`: una fila por origen (día hábil) con el objetivo y todas las exógenas conocidas en
+  ese origen (notebook 1_2).
+- `statistical_predictions_path`, `volatility_predictions_path`, `deep_learning_predictions_path`,
+  `trajectory_predictions_path`: predicciones en validación que escriben 1_3 y 1_4 y que lee 1_5.
+- `normalized_path`: TRM de `ceyp-9c7c`, una fila por certificación (la escribe
+  `normalize_download`). Se conserva para la auditoría de datos y el cruce con SUAMECA; ya no es el
+  objetivo.
+- `source`: el endpoint Socrata de `ceyp-9c7c` (campos, tiempo de espera, tamaño de página).
+
+## `features`, `ridge`, `forecast`, `backtest`
+
+Rezagos y ventanas rodantes de las features de la TRM, la malla de `alpha` del Ridge, y los
+parámetros del pronóstico y del backtest simples.
+
+## `evaluation`
+
+`as_of_date` fijo, horizontes 1–10 (días hábiles) y particiones: train 2008–2022, validación
+2023–2024, test 2025 en adelante (`end: null` = hasta `as_of_date`). El test se usa una sola vez.
+
+## `arima`, `garch`, `regime_switching`
+
+Órdenes candidatos (con tendencia `t` como deriva), historia mínima, iteraciones y frecuencia de
+reajuste en el walk-forward. `scale: 100` multiplica los retornos antes de ajustar GARCH y Markov.
+
+## `diagnostics`
+
+Propiedades estadísticas descriptivas del notebook 1_1, calculadas solo sobre train.
+
+- `garch_distributions` y `garch_mean_lags`: las fórmulas GARCH(1,1) que se comparan
+  (`mean_lags` 0 = media constante, 1 = media AR(1)); usan `garch.scale`.
+- `ewma_decay`, `ewma_warmup`, `var_level`: EWMA de RiskMetrics (IGARCH sin constante) y el
+  Value-at-Risk dentro de muestra.
+
+## `sequence`
+
+Redes de múltiples horizontes directas (notebook 1_4, PyTorch). Entrada en el origen t: los últimos
+`window` retornos logarítmicos divididos por la volatilidad EWMA conocida antes de cada retorno, su
+valor absoluto y el log de la volatilidad EWMA, más el día de la semana del origen. Objetivo:
+retornos logarítmicos acumulados a t+1..t+10 divididos por (volatilidad EWMA a un paso en t)·√h.
+
+`early_stopping_start`: la parada temprana usa los orígenes de train desde esa fecha; los orígenes
+anteriores cuyos objetivos la alcanzan se descartan (embargo), así el conjunto de parada no se
+traslapa con el de ajuste.
+
+## `trajectories`
+
+Trayectorias conjuntas simuladas sobre los próximos días hábiles (notebook 1_3; se califican en 1_5):
+caminata aleatoria con bootstrap de retornos, simulación histórica filtrada con EWMA y simulación
+GARCH(1,1) (usa `garch.refit_frequency`, `scale` y `maxiter`). P(el día d es el mejor) sale de ellas.
+
+- `martingale: true`: trayectorias sin deriva. Choques antitéticos y una corrección de convexidad
+  mantienen el nivel esperado de la TRM en el del origen (si no, las trayectorias arrastran la
+  deriva alcista de 2008–2022 que 1_3 rechazó). Exige un `n_paths` par.
+- `min_edge`: beneficio esperado mínimo (COP por USD) que justifica esperar en vez de liquidar el
+  día 1 (`business/settlement.choose_settlement_day`). Es un marcador por encima del ruido de
+  simulación hasta que se decida el spread (decisión abierta 4); entonces debe ser el spread.
+
+## `selection`
+
+Selección de variables solo con train (notebook 1_4): se ajusta de 2008 a `early_stopping_start` y
+se califica de `early_stopping_start` al final de train. Las candidatas son cambios de las exógenas
+(`r_*`, `d_*`) con a lo sumo `max_missing_share` de faltantes en train (un faltante descarta una
+ventana completa).
+
+## `business`
+
+`scenario_usd_amount`: monto del escenario de liquidación en la evaluación de negocio (notebook 1_5);
+los resultados brutos en COP escalan linealmente con él.
+
+## `banrep`
+
+- `trm_daily_path`, `tes_path`: exportaciones de SUAMECA copiadas de la carpeta de datos del equipo
+  (ignoradas por Git).
+- `min_lag_days`, `max_age_days`: una tasa observada el día d se usa desde d + `min_lag_days`; los
+  valores más viejos que `max_age_days` se descartan. Aplica a TES, IBR y tasa de política.
+- `ibr_path`, `policy_rate_path`: agregadas el 2026-12-01 desde el servicio REST de SUAMECA (series
+  241 y 59). `exports_path`, `imports_path`: tablas de comercio de BanRep (sec_ext_009, sec_ext_010).
+- `trade_publication_lag_days`, `trade_max_age_days`: el valor de un mes se usa desde fin de mes +
+  `trade_publication_lag_days` (DANE publica unos 45 días después del cierre). No hay vintages, así
+  que las revisiones son una fuga conocida (decisión abierta, `docs/decisions.md`). Más viejo que
+  `trade_max_age_days` → faltante.
+
+## `fred`
+
+- `raw_dir`: descargas crudas (CSV y metadatos JSON por serie, ignoradas por Git). La clave sale de
+  `FRED_API_KEY` en el entorno o en `.env`, nunca de este archivo.
+- `series`: DCOILWTICO, DTWEXEMEGS y NASDAQCOM se agregaron el 2026-12-01. SP500 (FRED solo guarda
+  10 años, desde 2016-12) y BAMLH0A0HYM2 (3 años, desde 2023-12) se probaron y se dejaron por fuera:
+  no tienen historia en train.
+- `use_delay_days`: un valor visto por primera vez en ALFRED con fecha de vintage R se usa desde
+  R + `use_delay_days` (la decisión se toma en la mañana; FRED actualiza durante el día). Las
+  primeras publicaciones se guardan con `python -m trm_forecast.data.fred --lags` como
+  `<serie>_first_release.csv`.
+- `fallback_min_lag_days`: para fechas anteriores a que ALFRED siga una serie, por día de la semana
+  de la observación (lunes..domingo), el cuantil `lag_quantile` de los rezagos de primera
+  publicación más `use_delay_days`. Medidos el 2026-11-09 y otra vez el 2026-12-01
+  (`00-data/raw/fred/publication_lags.csv`; los diez primeros no cambiaron). NASDAQCOM: rezago
+  mediano 0 pero p99 de 75 días por unos pocos vintages raros, así que sus valores antes de 2014-05
+  (cuando ALFRED empieza a seguirla) se usan 75 días tarde. Volver a correr `--lags` y actualizar
+  tras cada descarga.
+- `stale_after_days`: los valores más viejos que el mayor rezago de respaldo + este número se
+  descartan.
+- `log_return_series`, `diff_series`: retornos logarítmicos para precios e índices, diferencias para
+  tasas. DCOILWTICO es diferencia, no retorno: el WTI cerró en −37,63 USD el 2020-04-20.

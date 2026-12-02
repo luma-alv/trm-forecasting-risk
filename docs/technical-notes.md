@@ -4,7 +4,7 @@ Forecast Colombia's TRM (USD/COP) 1–10 Colombian business days ahead, with its
 turn the forecasts into a settlement-day decision for importers and exporters. This file records
 methods, assumptions and results per experiment; design decisions live in `docs/decisions.md`.
 
-Every result below states its partition, origins and horizons. Partitions (`configs/base.yaml →
+Every result below states its partition, origins and horizons. Partitions (`configs/base.json →
 evaluation`): train 2008-01-01 → 2022-12-31, validation 2023 → 2024, test 2025 → `as_of_date`
 (2026-10-19). **The test partition has not been used.**
 
@@ -12,8 +12,7 @@ evaluation`): train 2008-01-01 → 2022-12-31, validation 2023 → 2024, test 20
 
 ```bash
 uv sync --all-packages --all-extras
-cd 01-experimentation && uv run pytest        # sandbox library `utils`
-cd 02-industrialization && uv run pytest      # production package `trm_forecast`
+uv run ruff check .                          # no automated tests since 2026-12-01
 uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/<notebook>
 ```
 

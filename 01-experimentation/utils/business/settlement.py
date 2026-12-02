@@ -35,7 +35,7 @@ def choose_settlement_day(p_best: np.ndarray, expected_benefit: np.ndarray, min_
         Simulated mean COP per USD of each day against day 1 (``expected_benefit[0] == 0``).
     min_edge:
         Smallest expected benefit, in COP per USD, that justifies waiting instead of settling on
-        day 1 (``trajectories.min_edge`` in ``configs/base.yaml``; non-negative).
+        day 1 (``trajectories.min_edge`` in ``configs/base.json``; non-negative).
     """
     benefit = np.asarray(expected_benefit, dtype=float)
     probability = np.asarray(p_best, dtype=float)

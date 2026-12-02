@@ -10,14 +10,10 @@ name = "trm-forecasting-risk"
 version = "0.1.0"
 description = "Production pipeline of the TRM settlement-day forecaster."
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "pandas>=2.2", "PyYAML>=6.0", "holidays>=0.40"]
+dependencies = ["numpy>=1.24", "pandas>=2.2", "holidays>=0.40"]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0", "ruff>=0.4"]
+dev = ["ruff>=0.4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-pythonpath = ["src"]
-testpaths = ["tests"]

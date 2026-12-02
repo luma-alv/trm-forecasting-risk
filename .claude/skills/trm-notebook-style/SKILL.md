@@ -14,13 +14,13 @@ Adapted from `labsoft-gait`'s `gait-notebook-style`. The source of truth is `CLA
 - **N2:** cell 0 is markdown: title, the questions it answers, and a `| Artifact | Path |`
   table of inputs and outputs.
 - **N3:** cell 1 is the only config cell: imports, then
-  `project_root = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / 'configs/base.yaml').exists())`,
+  `project_root = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / 'configs/base.json').exists())`,
   `config`, seeds and thresholds.
 - **N4:** read from `00-data/` with paths from the config.
 - **N5:** write only what cell 0 declares, only to `00-data/processed/` or
   `01-experimentation/reports/`.
 - **N6:** no reusable `def` in notebooks; logic goes into
-  `01-experimentation/utils/` with its test (never import `trm_forecast` from a notebook).
+  `01-experimentation/utils/` (never import `trm_forecast` from a notebook).
 - **N7:** one `## N. Title` cell per step, method and decision before the code; close with
   `## Limitations`.
 - **N8:** cells of about 90 lines at most.

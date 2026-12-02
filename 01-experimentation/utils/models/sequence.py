@@ -34,7 +34,7 @@ WEEKDAYS = 7
 
 @dataclass(frozen=True)
 class SequenceConfig:
-    """Hyperparameters of one sequence model (see ``sequence`` in ``configs/base.yaml``)."""
+    """Hyperparameters of one sequence model (see ``sequence`` in ``configs/base.json``)."""
 
     architecture: str
     window: int

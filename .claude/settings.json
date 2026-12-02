@@ -31,7 +31,7 @@
       "PowerShell(ls env:*)"
     ],
     "ask": [
-      "Edit(./configs/base.yaml)"
+      "Edit(./configs/base.json)"
     ]
   }
 }

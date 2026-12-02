@@ -15,7 +15,7 @@ report.
    The ids are this repo's, not Labsoft's N1–N14: there is no `2_N_<notebook>.py` step mirroring
    each notebook. Notebooks import only the sandbox package `utils` (`01-experimentation/utils`);
    importing `trm_forecast` (production, 02) from a notebook is a High finding.
-2. `configs/base.yaml` (paths, splits, horizons, seeds) and `README.md` (run order and commands).
+2. `configs/base.json` (paths, splits, horizons, seeds) and `README.md` (run order and commands).
 3. If you were given a branch or diff, focus on the changed notebooks, but check the run order
    (`01_` → latest) when a rename is involved. Renames need approval (N1).
 
