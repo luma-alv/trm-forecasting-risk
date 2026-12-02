@@ -153,6 +153,12 @@ la API.
 - `max_usd_amount`: monto máximo que acepta la API.
 - `sample_paths`: escenarios de ejemplo que la API envía al frontend para dibujarlos (verdes si
   terminan por encima de la TRM vigente, rojos si terminan por debajo).
+- `forward`: forward indicativo por paridad de intereses, `F = S·(1 + i_COP·d/360)/(1 + i_USD·d/360)`
+  con `d` días calendario hasta cada día hábil. `i_COP` es el IBR overnight de BanRep
+  (`cop_rate_series` 241 del servicio REST de SUAMECA, `suameca_endpoint`, sin clave) e `i_USD` la
+  tasa de fondos federales (`usd_rate_series`, FRED, necesita `FRED_API_KEY`); ambas en base
+  `basis_days`. Una tasa más vieja que `max_rate_age_days` no se usa. Es indicativo: no incluye
+  el margen del banco ni la base del mercado NDF.
 
 Las trayectorias usan `trajectories` (EWMA sin deriva: `ewma_decay`, `warmup`, `n_paths`, `seed`,
 `martingale`) y la regla de liquidación usa `trajectories.min_edge`.

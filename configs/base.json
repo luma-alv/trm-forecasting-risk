@@ -439,6 +439,14 @@
       "DEXBZUS"
     ],
     "max_usd_amount": 100000000,
-    "sample_paths": 60
+    "sample_paths": 60,
+    "forward": {
+      "suameca_endpoint": "https://suameca.banrep.gov.co/estadisticas-economicas-back/rest/estadisticaEconomicaRestService/consultaInformacionSerie",
+      "cop_rate_series": 241,
+      "usd_rate_series": "DFF",
+      "basis_days": 360,
+      "max_rate_age_days": 10,
+      "timeout_seconds": 30
+    }
   }
 }

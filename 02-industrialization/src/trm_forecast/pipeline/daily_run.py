@@ -12,7 +12,10 @@ service uses it. One run:
 3. Describes the TRM's recent move and, if ``FRED_API_KEY`` is set, the FRED drivers of
    ``serving.drivers`` (``features.insights``). A FRED failure never blocks the forecast:
    ``drivers_status`` says what happened.
-4. Writes one JSON file at ``serving.forecast_path`` (replaced atomically), the only thing
+4. Computes the indicative forward for each simulated day (``models.forward``) from the IBR
+   overnight (SUAMECA, no key) and the Fed funds rate (FRED). Like the drivers, a failure only
+   sets ``forward.status``.
+5. Writes one JSON file at ``serving.forecast_path`` (replaced atomically), the only thing
    ``predict`` and the API read.
 """
 
@@ -41,9 +44,11 @@ from trm_forecast.data.ingestion import (
     download_trm,
     normalize_download,
 )
+from trm_forecast.data.suameca import download_suameca_series
 from trm_forecast.data.target import business_day_trm, trm_daily_from_certifications
 from trm_forecast.data.validation import DataValidationError
 from trm_forecast.features.insights import driver_summaries, trm_summary
+from trm_forecast.models.forward import forward_levels
 from trm_forecast.models.trajectories import VarianceRecursion, filtered_paths
 from trm_forecast.paths import load_config, project_root
 
@@ -128,6 +133,47 @@ def load_drivers(config: dict, root: Path, origin: pd.Timestamp) -> tuple[dict, 
     return drivers, "ok"
 
 
+def latest_rate(series: pd.Series, origin: pd.Timestamp, max_age_days: int) -> tuple[float, str]:
+    """Last non-missing value observed up to ``origin`` and its date; too old raises."""
+    known = series.loc[:origin].dropna()
+    if known.empty or (origin - known.index[-1]).days > max_age_days:
+        raise DataValidationError("no recent enough rate for the forward")
+    return float(known.iloc[-1]), known.index[-1].date().isoformat()
+
+
+def load_forward(
+    config: dict, root: Path, origin: pd.Timestamp, spot: float, dates: list[pd.Timestamp]
+) -> dict:
+    """Indicative forward per settlement day, with the rates used and a status."""
+    settings = config["serving"]["forward"]
+    try:
+        api_key = load_fred_api_key(root / ".env")
+    except IngestionError:
+        return {"status": "missing_key"}
+    try:
+        cop = download_suameca_series(
+            settings["suameca_endpoint"], settings["cop_rate_series"], settings["timeout_seconds"]
+        )
+        start = origin - pd.Timedelta(days=settings["max_rate_age_days"] * 3)
+        download = download_fred_series(
+            settings["usd_rate_series"], api_key, start_date=start.date()
+        )
+        usd = normalize_fred_observations(raw_frame(download)).set_index("date")["value"]
+        cop_rate, cop_date = latest_rate(cop, origin, settings["max_rate_age_days"])
+        usd_rate, usd_date = latest_rate(usd, origin, settings["max_rate_age_days"])
+    except (IngestionError, DataValidationError, OSError, ValueError):
+        return {"status": "error"}
+    levels = forward_levels(spot, origin, dates, cop_rate, usd_rate, settings["basis_days"])
+    return {
+        "status": "ok",
+        "cop_rate_pct": cop_rate,
+        "cop_rate_date": cop_date,
+        "usd_rate_pct": usd_rate,
+        "usd_rate_date": usd_date,
+        "levels": [round(level, LEVEL_DECIMALS) for level in levels],
+    }
+
+
 def build_forecast(config: dict, root: Path) -> dict:
     """Everything the API serves, from data downloaded now."""
     serving = config["serving"]
@@ -158,6 +204,7 @@ def build_forecast(config: dict, root: Path) -> dict:
             config["diagnostics"]["ewma_decay"],
             config["diagnostics"]["trading_days_per_year"],
         ),
+        "forward": load_forward(config, root, origin, float(trm.iloc[-1]), dates),
         "drivers_status": drivers_status,
         "drivers": driver_summaries(
             trm,
@@ -202,7 +249,8 @@ def run_and_report() -> None:
         return
     print(
         f"forecast written: origin {forecast['origin']}, TRM {forecast['origin_trm']:.2f}, "
-        f"{forecast['n_paths']} paths, drivers {forecast['drivers_status']}",
+        f"{forecast['n_paths']} paths, drivers {forecast['drivers_status']}, "
+        f"forward {forecast['forward']['status']}",
         flush=True,
     )
 
