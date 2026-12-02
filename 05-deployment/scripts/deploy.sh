@@ -25,7 +25,8 @@ PROJECT="${PROJECT:-trm}"
 ROOT="$(git rev-parse --show-toplevel)"
 TEMPLATES="$ROOT/05-deployment/cloudformation"
 IMAGE_TAG="${IMAGE_TAG:-$(git -C "$ROOT" rev-parse --short=12 HEAD)}"
-REGION="$(aws configure get region)"
+# the project Region: AWS_REGION, or the region of the active profile (AWS_PROFILE)
+REGION="${AWS_REGION:-$(aws configure get region)}"
 
 stack_name() { echo "$PROJECT-$ENVIRONMENT-$1"; }
 

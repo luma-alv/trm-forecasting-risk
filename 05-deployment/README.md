@@ -227,7 +227,7 @@ Requisitos:
 - Node para el build web.
 
 **Confirma la Región del proyecto** en AWS Settings › View all projects › Overview › Additional
-info › Region. Este equipo tiene `us-east-1` en `~/.aws/config`. Con el "new AWS experience",
+info › Region. La del proyecto es `us-east-2` (Ohio): la política de la organización niega las demás (comprobado el 2026-12-02). Las credenciales salen de `aws login --profile trm`, y el perfil `trm` tiene `region = us-east-2`; despliega con `AWS_PROFILE=trm`. Con el "new AWS experience",
 todo se crea en la Región del proyecto; solo CloudFront es global.
 
 ```bash
@@ -260,7 +260,7 @@ Para validar las plantillas: `uvx cfn-lint -- 05-deployment/cloudformation/*.yam
 - Los buckets, el ECR y la llave KMS tienen `DeletionPolicy: Retain`: borrar un stack no borra
   los datos. Para limpiarlos hay que vaciarlos y borrarlos a mano.
 
-## 6. Costos aproximados (dev, us-east-1)
+## 6. Costos aproximados (dev, us-east-2)
 
 | Componente | Estimado mensual |
 |---|---|
