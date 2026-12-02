@@ -6,7 +6,8 @@ methods, assumptions and results per experiment; design decisions live in `docs/
 
 Every result below states its partition, origins and horizons. Partitions (`configs/base.json →
 evaluation`): train 2008-01-01 → 2022-12-31, validation 2023 → 2024, test 2025 → `as_of_date`
-(2026-10-19). **The test partition has not been used.**
+(2026-10-19). **The test partition was used once, in notebook 1_6 (2026-12-02), with every
+choice frozen.**
 
 ## Quick start
 
@@ -17,7 +18,8 @@ uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/no
 ```
 
 The notebooks run in order: `1_1_raw_data_profiling` → `1_2_raw_data_processing` →
-`1_3_dataset_statistical_models` → `1_4_dataset_deep_learning` → `1_5_predictions_comparison`.
+`1_3_dataset_statistical_models` → `1_4_dataset_deep_learning` → `1_5_predictions_comparison` →
+`1_6_predictions_ensemble` (about 1.5 minutes; it fits the chosen CNN again for the test).
 1_2 writes `00-data/processed/model_dataset.csv`; 1_3 and 1_4 write the validation predictions
 read by 1_5. They need the raw files in `00-data/raw/` (not versioned) and, for FRED downloads,
 `FRED_API_KEY` in `.env`. On CPU, 1_4 takes about 6 minutes.
@@ -251,6 +253,73 @@ origin–horizon pairs (479 complete origins for the business rules), h = 1..10:
     −1.3 %).
 - **Decision.** No change: the driftless EWMA paths stay in production. The recent trend is
   shown in the app as context (insights), not projected into the forecast.
+
+## 1_6 · Iteration 2: ensemble, strategies and the single test evaluation
+
+**Ensemble.** The quantile CNN of 1_4 gives the width of the 10–90 % interval per origin and
+horizon (`log(q_0.9 / q_0.1)`, known at the origin); the EWMA filtered-simulation paths give the
+joint shape. Each day's cumulative log returns are multiplied by `CNN width / paths width` and
+re-centred (`evaluation/trajectories.rescale_paths`), so ranks across paths and the dependence
+between days are kept and no drift is added.
+
+**Choice rule (fixed before running).** The ensemble replaces the EWMA paths only if, on
+validation, its mean pinball is lower than both models', its coverage is within ±2 points of 80 %
+and its Brier score for touching ±1.5 % by each horizon is not worse than the paths'.
+
+| Validation, 479 origins × h = 1..10 (4,790 pairs) | MAE | Pinball | Coverage 10–90 % | Touch Brier |
+|---|---|---|---|---|
+| Persistence (random walk) | 67.05 | — | — | — |
+| CNN `cnn1d_w20_h64_forward` | 67.53 | 21.50 | 81.1 % | — |
+| EWMA paths | 66.91 | 21.57 | 76.6 % | 0.1847 |
+| Ensemble | 66.84 | **21.34** | 81.7 % | **0.1827** |
+
+| Test, 2025-01-02 → 2026-10-19, 428 origins × h = 1..10 (4,280 pairs), run once | MAE | Pinball | Coverage | Touch Brier |
+|---|---|---|---|---|
+| Persistence | 52.69 | — | — | — |
+| CNN, weights fitted on train, early-stopped on validation (best epoch 10) | 53.12 | 17.02 | 71.4 % | — |
+| EWMA paths | 52.48 | **16.66** | 76.8 % | **0.1728** |
+| Ensemble | 52.49 | 16.69 | 73.4 % | 0.1734 |
+
+- The ensemble meets the rule on validation; on test it ties the paths and under-covers, because
+  the CNN's intervals are too narrow for 2025–2026 (TRM 4,409 → 3,175). The test network follows
+  the 1_4 recipe moved forward: weights and scaling fitted on train (to 2022), early stopping on
+  2023–2024. It was not refitted on train + validation, so it is staler than the period it
+  forecasts.
+- About 3 % of the pairs (3.2 % validation, 3.3 % test) land on a day whose TRM was known in
+  advance; they stay in every score.
+- The CNN median does not beat persistence on test either (−0.8 % MAE; +0.4 % to −1.7 % by
+  horizon).
+- P(best day) Brier skill against the train calendar is between −0.02 % and +0.9 % on both
+  partitions; both path models settle on day 1 at every origin (`min_edge` 1 COP/USD).
+- Not promoted to production: two of the network's inputs (10-year TES, monthly trade) come from
+  manual exports the daily run cannot download (`docs/decisions.md`, 2026-12-02).
+
+**Strategies** (`business/strategies.py`), COP per USD against settling on day 1 (positive is
+better for the client), 479 validation and 428 test origins:
+
+| Strategy | Exporter mean (val / test) | Importer mean (val / test) | Std (val / test) | CVaR 5 % exporter (val / test) | CVaR 5 % importer (val / test) |
+|---|---|---|---|---|---|
+| Wait to day 10 | −8.3 / −23.9 | +8.3 / +23.9 | 116 / 86 | −233 / −166 | −254 / −191 |
+| Split equally | −4.5 / −12.0 | +4.5 / +12.0 | 65 / 49 | −134 / −99 | −133 / −105 |
+| Target order ±1.5 % | −20.5 / −28.4 | −8.9 / +11.2 | 87–89 / 68 | −232 / −166 | −254 / −191 |
+| Forward to day 10 | +12.0 / +11.2 | −12.0 / −11.2 | 37 / 29 | −74 / −54 | −87 / −69 |
+| Model rule (either path model) | 0 / 0 | 0 / 0 | 0 | 0 | 0 |
+
+- Means of waiting follow each period's trend (the TRM fell in both), not a forecast.
+- The forward is the strategy with the smallest tail among those that settle after day 1. Its
+  mean is the interest differential (IBR above the fed funds rate): exporters receive it, importers
+  pay it as the price of insurance. Day 1 settles earlier, and these gross numbers ignore the
+  interest earned in between.
+- Splitting roughly halves the risk of waiting. The target order keeps the tail of waiting,
+  because its worst cases are the unfilled orders.
+- Day 1 is the next business day (open decision 3). Results are gross (open decision 4), and the
+  interest between day 1 and day 10 is not netted, so the forward's mean is carry, not skill.
+- The network's inputs include exports and imports without vintages (open decision); its numbers,
+  test included, carry that caveat.
+- Selection count: 65 configurations in iteration 1 (17 statistical, 48 networks, plus the
+  train-only selection of the network's six drivers) and one more here (the ensemble). Fixed in
+  advance, not tuned: the six strategies, `target_pct` and `touch_pct` (1.5 % each), `min_edge`
+  and the three thresholds of the choice rule.
 
 ## Business-value evaluation (method)
 

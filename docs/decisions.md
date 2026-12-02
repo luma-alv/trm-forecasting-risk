@@ -123,3 +123,33 @@ Una entrada por decisión de diseño: fecha, decisión, alternativas, evidencia 
 - **Pendiente.** Los insights son correlaciones descriptivas de los últimos 500 días emparejados,
   no causas, y la app lo dice. "Día 1" sigue siendo el siguiente día hábil (decisión abierta 3).
 - **Quién.** Santiago.
+
+## 2026-12-02 · Iteración 2: el ensamble gana en validación, pero no se promueve
+
+- **Decisión.** Las trayectorias EWMA sin deriva siguen en producción. El ensamble (ancho de la
+  CNN `cnn1d_w20_h64_forward` + forma de las trayectorias EWMA, notebook 1_6) queda como elección
+  de la iteración 2 en 01, sin promoverse a 02.
+- **Evidencia.** En validación (2023–2024, 479 orígenes, h = 1..10) cumple la regla fijada antes
+  de correr: pinball 21,34 (CNN 21,50; EWMA 21,57), cobertura 81,7 % y Brier de toque 0,1827
+  (EWMA 0,1847). En el test (2025–2026-10-19, 428 orígenes, una sola evaluación) empata con EWMA
+  (pinball 16,69 contra 16,66) y cubre 73,4 % contra 76,8 %.
+- **Por qué no se promueve.** Dos de las seis variables de la red (TES a 10 años y comercio
+  exterior mensual) vienen de exportaciones manuales de SUAMECA y BanRep que la corrida diaria
+  no puede descargar, y la imagen del batch no tiene PyTorch. El resultado del test se reporta y
+  no se usó para decidir (CLAUDE.md §6): la decisión sería la misma si el test hubiera favorecido
+  al ensamble.
+- **Alternativas.** Promover la red con esas variables (exige automatizar la curva TES y el
+  comercio) o reemplazarla por la CNN solo con la TRM (`cnn1d_w60_h64`). Esta última sería una
+  configuración nueva elegida después de usar el test, y por eso no se hace.
+- **Quién.** Claude, con la aprobación de Santiago para completar los pasos C a F (2026-12-02).
+  `[POR CONFIRMAR con el equipo]`
+
+## 2026-12-02 · Estrategias de liquidación que se comparan
+
+- **Decisión.** El valor para el cliente se mide por estrategia, frente a liquidar el día 1: esperar
+  al último día, fraccionar en partes iguales, forward por paridad de intereses (IBR overnight y
+  fed funds conocidos en el origen, base 360), orden a ±1,5 % y la regla del modelo. Se reportan
+  la media y el CVaR 5 % (`strategies` en la configuración).
+- **Evidencia.** Notebook 1_6. El forward tiene la cola más corta de las estrategias que liquidan
+  después del día 1 (CVaR de −54 a −87 COP/USD). Esperar al día 10 tiene la más larga (−166 a −254).
+- **Quién.** Claude, con la aprobación de Santiago (2026-12-02).

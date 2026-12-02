@@ -1,128 +1,146 @@
-# Guion de la presentación · TRM Forecasting & Risk
+# Guion de la presentación · Pulso TRM (10 minutos)
 
-Documento vivo del equipo GitHug para contar la historia del proyecto. Cada sección es una o dos
-diapositivas: el mensaje, la evidencia (con su notebook) y qué mostrar. Los números son de
-**validación (2023–2024)**, salvo que se diga otra cosa; el test (2025+) todavía no se ha usado.
-Fuente de los números: `docs/technical-notes.md` y los notebooks `1_1` a `1_5`.
+Documento vivo del equipo GitHug. La presentación dura **10 minutos** y se organiza en los **tres
+momentos** que califican los tres cursos: estadística, aprendizaje profundo y MLOps. Cada bloque
+indica la idea que debe quedar, qué mostrar y qué decir. El detalle está en
+`docs/methodology.md` (en español, para explicar) y en `docs/technical-notes.md` (números por
+experimento).
 
-## 1. Definición del problema
+Datos: train 2008–2022 (15 años, 3.674 días hábiles), validación 2023–2024 (2 años, 489) y test
+2025 → 2026-10-19 (≈ 1,8 años, 438), este último usado una sola vez.
 
-- **Mensaje.** Un importador o exportador tiene dólares que liquidar en los próximos 10 días
-  hábiles. ¿Qué día lo hace y cuánto riesgo corre?
-- **Hipótesis original.** Un modelo con la dinámica de la TRM, su volatilidad y variables de
-  Colombia y EE. UU. elige un día mejor que liquidar siempre el primero.
-- **Por qué hacen falta trayectorias.** "¿Qué día es el mejor?" depende de todo el camino de los
-  10 días, no de un pronóstico por día. Con modelos parecidos a la caminata aleatoria, elegir el
-  mínimo o el máximo de pronósticos puntuales siempre da el día 1.
-- **Mostrar.** Ejemplo: USD 100.000; entre el mejor y el peor día de una ventana hay en promedio
-  unos COP 7 millones (el oráculo, 70 COP/USD).
+| Min. | Bloque | Momento | Idea que debe quedar |
+|---|---|---|---|
+| 0:00–1:00 | 1. Problema | — | Un importador/exportador debe elegir día y aceptar un riesgo |
+| 1:00–2:00 | 2. Datos | Estadística | 6 fuentes, alineadas por fecha de publicación |
+| 2:00–3:30 | 3. Profiling | Estadística | La dirección es ruido; la volatilidad tiene memoria |
+| 3:30–4:00 | 4. Baseline | Estadística | La caminata aleatoria es la referencia |
+| 4:00–5:30 | 5–6. Iteración 1 | Estadística + DL | Nadie le gana a la caminata aleatoria; la CNN calibra el riesgo |
+| 5:30–7:00 | 7–8. Iteración 2 | DL | El ensamble gana en validación y empata en el test; el forward reduce el peor caso |
+| 7:00–9:00 | 9. Pipeline y app | MLOps | El sistema corre solo cada día, con o sin buen modelo |
+| 9:00–10:00 | Conclusiones | — | El valor está en medir y cubrir el riesgo |
 
-## 2. Bases de datos
+---
 
-- TRM: SUAMECA por día hábil colombiano (el objetivo), cruzada con datos.gov.co `ceyp-9c7c`
-  (coinciden en el 100 % de 4.469 fechas).
-- BanRep: curva TES (pesos y UVR a 1, 5 y 10 años), IBR overnight, tasa de política,
-  exportaciones FOB e importaciones CIF.
-- FRED: 13 series de EE. UU. y globales (tasas, VIX, petróleo, Nasdaq, monedas de la región, índices del dólar).
-- **Mensaje clave: la fecha de publicación importa.** Con la regla ingenua ("lo fechado en D−1 se
-  conoce en D"), el peso mexicano, el real y los índices del dólar correlacionan 0,42–0,56 con un
-  movimiento de la TRM que todavía no se conocía. Con la fecha real de publicación (ALFRED), la
-  correlación baja a 0,02–0,04. Sin este cuidado, todo modelo parece funcionar.
-- Resultado: 4.615 orígenes (2008–2026) × 110 columnas (notebook 1_2).
+## 1. El problema (1 min)
 
-## 3. Profiling de los datos (train 2008–2022, notebook 1_1)
+- **Decir.** "Una empresa debe pagar o recibir USD 100.000 en los próximos 10 días hábiles. Entre
+  el mejor y el peor día de esa ventana hay en promedio unos COP 7 millones. ¿Qué día liquida y
+  cuánto arriesga?"
+- **Hipótesis.** Un modelo con la historia de la TRM, su volatilidad y variables de Colombia y EE.
+  UU. elige un día mejor que liquidar siempre el primero.
+- **Por qué trayectorias.** Para saber qué día será el más barato hay que simular el camino
+  completo de los 10 días (2.000 escenarios), no un pronóstico por día.
 
-| Medida | Valor | Qué significa para el negocio |
+## 2. Datos (1 min) · momento estadístico
+
+- **Fuentes.**
+  - TRM de SUAMECA (BanRep): la variable objetivo, verificada contra datos.gov.co (100 % de
+    coincidencia).
+  - BanRep: curva TES, IBR, tasa de política y comercio exterior.
+  - FRED: 13 series de EE. UU. y globales (tasas, VIX, petróleo, Nasdaq, peso mexicano, real
+    brasileño, índices del dólar).
+- **Por qué más fuentes.** La TRM sola no anticipa su dirección. Combinamos variables muy volátiles
+  (otras monedas, VIX, petróleo) con otras más estables (tasas, comercio) que podrían anticipar la
+  tendencia.
+- **Mostrar el hallazgo de fuga.** Con la regla ingenua, el peso mexicano "predice" la TRM
+  (correlación de 0,42–0,56). Con la fecha real de publicación, la correlación cae a 0,02–0,04.
+  **Mensaje: sin este cuidado, cualquier modelo parece funcionar.**
+
+## 3. Profiling (1,5 min) · momento estadístico
+
+| Medida | Valor | Qué significa | Qué decidimos |
+|---|---|---|---|
+| ADF del nivel | p = 0,97 | No hay un "precio justo" al que vuelva | Modelar retornos, no niveles |
+| Autocorrelación | 0,167 a 1 día | Casi sin memoria, y la que hay viene de que la TRM es un promedio diario | La dirección es casi impredecible |
+| Efectos ARCH | p ≈ 1e-119, α + β = 0,997 | La volatilidad se agrupa y dura | **El riesgo sí se puede pronosticar** |
+| Curtosis en exceso | 4,8 | Más movimientos extremos que en una normal | Simular con choques históricos, no con la normal |
+| Volatilidad anual | 6 % a 20 % | Regímenes muy distintos | Volatilidad adaptativa (EWMA) |
+
+**Decir:** "La estadística nos dijo desde el principio dónde está el valor: no en adivinar si sube
+o baja, sino en medir cuánto se puede mover."
+
+## 4. Baseline (0,5 min)
+
+- **Pronóstico:** la caminata aleatoria (la TRM de mañana es la de hoy). Su error medio va de 27
+  COP/USD a 1 día a 95 a 10 días.
+- **Decisión:** liquidar el día 1, fraccionar y el oráculo como techo (70 COP/USD).
+- **Mensaje.** Desde Meese y Rogoff (1983), la caminata aleatoria es muy difícil de vencer en tipos
+  de cambio. "No ganarle" es un resultado válido.
+
+## 5–6. Iteración 1 y sus resultados (1,5 min) · estadística + deep learning
+
+- **Cómo entrenamos (walk-forward).**
+  - En cada día de validación el modelo solo ve lo que existía hasta ese día.
+  - Los estadísticos se reajustan cada 10 días con ventana creciente desde 2008.
+  - Las redes se entrenan con 2008–2020 y se detienen con 2021–2022.
+  - Toda elección se hace en validación.
+- **Estadísticos.** ARIMA (el mejor es la caminata aleatoria), Ridge (−1,3 %), GARCH y Markov
+  (pronostican la volatilidad) y momentum (seguir la tendencia empeora hasta 45 %).
+- **Deep learning.**
+  - 48 redes: MLP, CNN, LSTM y GRU, con salida en cuantiles (10, 50 y 90 %) y pérdida pinball.
+  - Gana la **CNN 1-D**: 2 capas convolucionales de 64 filtros sobre 20 días, ≈ 25.000 parámetros.
+  - Ganó por intervalo, no por dirección: cubre 81 % con un nominal de 80 %. Detecta patrones
+    locales de volatilidad y, con pocos datos, sobreajusta menos que una LSTM.
+- **Resultado.**
+  - Ningún modelo le gana a la caminata aleatoria en la mediana (el mejor, +0,02 %).
+  - Las variables exógenas no ayudan: la información llega al precio el mismo día en que se conoce.
+
+## 7–8. Iteración 2 y decisiones (1,5 min) · deep learning
+
+- **Ensamble.** La CNN dice **cuánto** se puede mover la TRM, y las trayectorias EWMA dicen
+  **cómo** (qué día es el más bajo, colas pesadas). Reescalamos los 2.000 escenarios al ancho de
+  la CNN.
+- **Regla fijada antes de correr, y su resultado:**
+
+| | Validación | Test (una sola vez) |
 |---|---|---|
-| ADF del nivel | p = 0,97 | El nivel no vuelve a una media: no se pronostica "el precio justo", se modelan cambios |
-| Autocorrelación de los retornos | 0,167 a 1 día | Muy poca memoria; sale de que la TRM es un promedio del día. Como mucho, ~3 % de la varianza a 1 día es predecible |
-| Efectos ARCH | p ≈ 1e-119; α + β = 0,997 | La volatilidad se agrupa y dura: días agitados traen días agitados. Esto **sí** se puede pronosticar |
-| Volatilidad anual | 6 % (2013) a 20 % (2008) | El riesgo cambia mucho según el periodo |
-| Curtosis en exceso | 4,8 (t de Student, ν ≈ 8,7) | Colas pesadas: los movimientos grandes son más frecuentes que en una normal |
-| Días con TRM ya conocida | 148 (festivos de EE. UU., primer día del año) | Pronosticar esos días no tiene mérito; se marcan `known_value` |
+| Pinball CNN / EWMA / ensamble | 21,50 / 21,57 / **21,34** | 17,02 / **16,66** / 16,69 |
+| Cobertura del 80 % | 81 % / 77 % / 82 % | 71 % / 77 % / 73 % |
 
-## 4. Baselines
+- **Decir:** "El ensamble ganó en validación y empató en el test: los intervalos de la red fueron
+  demasiado estrechos para 2025, cuando la TRM cayó de 4.409 a 3.175. No lo promovimos: además,
+  dos de sus variables no se pueden descargar a diario."
+- **Estrategias (por USD, frente a liquidar el día 1):**
+  - Esperar al día 10: peor caso de −166 a −254 COP/USD; el resultado depende de la tendencia.
+  - Fraccionar: reduce el riesgo a la mitad.
+  - **Forward:** el peor caso más corto (−54 a −87). El exportador gana el diferencial de tasas
+    (+12); para el importador es el costo del seguro.
+  - Regla del modelo: siempre recomienda el día 1.
 
-- **Nivel.** Persistencia (caminata aleatoria): MAE de 27 COP/USD a 1 día y de 95 a 10 días.
-- **Probabilístico.** Caminatas aleatorias simuladas: bootstrap de retornos, EWMA y GARCH.
-- **Decisión.**
-  - Liquidar el día 1.
-  - Fraccionar el monto en partes iguales.
-  - El oráculo, como techo: 70 COP/USD.
-- **Mensaje.** La caminata aleatoria es la referencia. "No le gana" es un resultado válido (Meese
-  y Rogoff, 1983), no una razón para seguir ajustando.
+## 9. Pipeline, app y AWS (2 min) · momento MLOps
 
-## 5. Iteración 1 de modelos
+- **Mostrar la app en vivo (Pulso TRM):** recomendación, rango de riesgo, forward y precio objetivo.
+- **Arquitectura por zonas:**
+  - 00-data: datos.
+  - 01: experimentación con notebooks, MLflow y walk-forward.
+  - 02: producción. Un batch diario descarga TRM, FRED e IBR, valida, simula y escribe el
+    pronóstico.
+  - 03: API FastAPI.
+  - 04: app Vue.
+  - Hoy corre con Docker Compose.
+- **Mensaje clave para el curso:** el pipeline funciona de punta a punta, todos los días y con
+  datos reales, **sin importar qué tan bueno sea el modelo**. Cambiar de modelo es cambiar un
+  módulo de 02.
+- **AWS (siguiente fase):**
+  - EventBridge programa el batch.
+  - El batch corre como contenedor y guarda el pronóstico en S3.
+  - La API y la app se publican.
+  - Un monitoreo de la cobertura de las bandas reentrena o alerta si baja de 80 %, que es la
+    lección del test.
 
-- **Estadísticos** (1_3): ARIMA (5 variantes), Ridge (4 penalizaciones), GARCH(1,1), Markov de 2
-  estados y momentum (8 configuraciones: ¿la tendencia reciente continúa?).
-- **Deep learning** (1_4):
-  - Arquitecturas: MLP, CNN 1-D, LSTM y GRU.
-  - Salida: cuantiles (10, 50, 90 %) entrenados con pérdida pinball, para 10 horizontes a la vez.
-  - Configuraciones: 48 (4 arquitecturas × 2 ventanas × 2 anchos × 3 conjuntos de variables).
-  - Selección de variables con probes de ruido y selección hacia adelante.
-- **Protocolo.**
-  - Walk-forward: en cada origen el modelo solo ve lo publicado hasta ese día.
-  - Toda selección se hace en validación; el test se reserva para una sola corrida final.
-  - En total se probaron 65 configuraciones; el conteo se declara.
+## Conclusiones (1 min)
 
-## 6. Resultados de la iteración 1
-
-- **Pronóstico puntual: nadie le gana a la caminata aleatoria.**
-  - La mejor mejora es de +0,02 %.
-  - Clark-West rechaza como máximo en 3 de 10 horizontes; Diebold-Mariano nunca favorece a un modelo.
-  - Seguir la tendencia empeora el MAE entre 5 % y 45 %.
-- **Dirección.** Acertar si sube o baja: como máximo 51,8 % (CNN), demasiado poco para notarse en pesos.
-- **Intervalos: aquí sí hay diferencias.**
-  - CNN cuantílica: cubre 81,2 % (nominal 80 %).
-  - Trayectorias EWMA: cubren 76,5 %.
-  - GARCH: su intervalo del 95 % cubre 92 % (demasiado estrecho).
-- **Negocio.** La "ganancia" de los modelos es la tendencia de 2023–2024 (la TRM cayó de 4.810 a
-  3.763): todos ganan importando y pierden exportando.
-- **P(mejor día).** Tiene la forma de U de una caminata aleatoria (día 1 y día 10, ~18 % cada
-  uno) y no sabe más que el calendario (skill de Brier ≈ 0).
-- **Conclusión.** A 10 días la dirección no es predecible; el riesgo sí. La recomendación honesta
-  de "qué día" es liquidar ya, porque esperar no mejora el precio esperado y sí aumenta el riesgo.
-
-## 7. Iteración 2: del "qué día" al "cuánto riesgo y cómo cubrirlo"
-
-- **Ensamble de 2 modelos.**
-  - La CNN cuantílica da el tamaño del riesgo por horizonte (mejor calibrada).
-  - Las trayectorias EWMA dan la forma conjunta día a día y las colas.
-  - Las trayectorias se reescalan para que su rango coincida con el de la red.
-- **Por qué no ensamblar pronósticos puntuales.** Promediar modelos que ya son casi la caminata
-  aleatoria da otra caminata aleatoria.
-- **Herramientas que usa un tesorero.**
-  - **Forward indicativo** por paridad de intereses (IBR vs. tasa Fed): lo que puedes fijar hoy.
-  - **Precio objetivo**: probabilidad de que la TRM toque un nivel en N días. Con corrección de
-    puente browniano, porque una orden se ejecuta durante el día y la TRM es un dato diario.
-  - **Fraccionar el monto.**
-- **Regla de elección, fijada antes de ver resultados.** El ensamble reemplaza a EWMA si:
-  - tiene menor pinball que ambos modelos;
-  - su cobertura del 10–90 % queda a ±2 puntos del 80 %;
-  - y la probabilidad de alcanzar un objetivo no queda peor calibrada (Brier).
-
-## 8. Resultados de la iteración 2 y decisiones
-
-*(Pendiente: se llena al correr la iteración 2.)*
-
-- Qué se descartó y por qué: deriva, momentum, la regla de mín/máx sobre pronósticos puntuales.
-- Qué se quedó y por qué, con la regla de elección.
-- Evaluación de negocio por estrategia (liquidar ya, forward, orden objetivo, fraccionar):
-  resultado medio **y peor 5 %** (CVaR).
-- Test 2025+: una sola corrida con el modelo congelado.
-
-## 9. Pipelines y AWS
-
-*(Pendiente: se define después de 7 y 8.)*
-
-- Hoy, en local con Docker: corrida diaria (descarga, simula, escribe el pronóstico), API
-  (FastAPI) y app (Vue).
-- Para AWS, por definir: corrida programada, almacenamiento en S3, API y frontend publicados,
-  seguimiento con MLflow y monitoreo de la calibración (cobertura real de las bandas).
+1. A 10 días, la dirección del dólar no es predecible: ni la estadística, ni 48 redes, ni 28
+   variables externas le ganan a la caminata aleatoria. El dólar responde a choques globales que
+   llegan al precio el mismo día.
+2. El riesgo sí es medible y pronosticable, y ahí está el valor: rangos calibrados y escenarios.
+3. Para el cliente, la pregunta cambia de "qué día" a "cuánto riesgo y cómo cubrirlo": liquidar
+   ya, fraccionar o usar un forward.
+4. El sistema completo (datos, modelo, API, app) corre solo y está listo para AWS.
 
 ## Decisiones abiertas que afectan la historia
 
 - "Día 1": hoy (D) o el siguiente día hábil. Hoy se usa el siguiente día hábil.
-- Spread del banco (beneficio neto). Hoy `min_edge` es 1 COP/USD, un marcador.
-- Exportaciones e importaciones sin vintages: ¿se excluyen o se aceptan como excepción?
+- Spread del banco: los resultados son brutos; `min_edge` es 1 COP/USD, un marcador.
+- Exportaciones e importaciones sin vintages: hoy se aceptan con un rezago de 60 días.

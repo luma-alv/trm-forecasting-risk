@@ -64,6 +64,10 @@ los resuelve el cronograma del curso]`.
     de decisión (oráculo y monto fraccionado) (1_5).
   - Resultado en validación: la persistencia queda como pronóstico puntual y
     `cnn1d_w20_h64_forward` para los intervalos.
+- **Hecho el 2026-12-02 (iteración 2, 1_6):** ensamble CNN + EWMA (gana en validación, empata en
+    el test; no se promueve, `docs/decisions.md`), estrategias con media y CVaR, y **la única
+    evaluación en el test**. Metodología para el equipo en `docs/methodology.md` y guion de 10
+    minutos en `docs/presentation.md`.
 - **Pendiente:**
   - MASE.
   - ARIMAX y GJR-GARCH.
@@ -210,8 +214,8 @@ es nuevo. N4, N5, N11, N12 y N14 de Labsoft dependen de sus zonas y del espejo e
 
 | Id | Regla |
 |---|---|
-| N1 | Nombre `1_N_<entrada>_<acción>.ipynb` como en Labsoft, uno por etapa: `1_1_raw_data_profiling`, `1_2_raw_data_processing`, `1_3_dataset_statistical_models`, `1_4_dataset_deep_learning`, `1_5_predictions_comparison` (decisión del 2026-12-01). Renombrar o agregar etapas requiere aprobación |
-| N2 | Celda 0 (markdown): título, las preguntas que responde y una tabla `\| Artifact \| Path \|` con entradas y salidas. Los cinco notebooks la tienen (2026-12-01) |
+| N1 | Nombre `1_N_<entrada>_<acción>.ipynb` como en Labsoft, uno por etapa: `1_1_raw_data_profiling`, `1_2_raw_data_processing`, `1_3_dataset_statistical_models`, `1_4_dataset_deep_learning`, `1_5_predictions_comparison`, `1_6_predictions_ensemble` (decisión del 2026-12-01; 1_6 aprobado el 2026-12-02). Renombrar o agregar etapas requiere aprobación |
+| N2 | Celda 0 (markdown): título, las preguntas que responde y una tabla `\| Artifact \| Path \|` con entradas y salidas. Los seis notebooks la tienen (2026-12-02) |
 | N3 | Celda 1: única celda de configuración. Imports y luego `project_root` (el primer padre con `configs/base.json`), `config = json.loads(configs/base.json)`, semillas y umbrales. No se agregan imports ni rutas después |
 | N4 | Los datos se leen de `00-data/` con rutas tomadas de la configuración. Nada absoluto |
 | N5 | Solo se escribe lo que declara la celda 0, y siempre en `00-data/processed/` o `01-experimentation/reports/` |
@@ -219,7 +223,7 @@ es nuevo. N4, N5, N11, N12 y N14 de Labsoft dependen de sus zonas y del espejo e
 | N7 | Una celda `## N. Title` por paso, que explique el método y la decisión antes del código. Cierra con una sección `## Limitations` |
 | N8 | Celdas de código de ~90 líneas como máximo |
 | N9 | Inglés en markdown, identificadores y columnas |
-| N10 | Se ejecutan de punta a punta con `nbconvert --execute` y se versionan con salidas. Una re-ejecución que solo cambia marcas de tiempo no se versiona. Los cinco corren sin errores ni stderr (2026-12-01) |
+| N10 | Se ejecutan de punta a punta con `nbconvert --execute` y se versionan con salidas. Una re-ejecución que solo cambia marcas de tiempo no se versiona. Los seis corren sin errores ni stderr (2026-12-02) |
 | N11 | Las correlaciones y tablas son descriptivas y se calculan sobre train. La selección se hace en validación |
 | N12 | Si un resultado debe coincidir con una referencia (por ejemplo, TRM de dos fuentes o los números de un experimento anterior), se imprime la comparación |
 | N13 | Todo resultado de pronóstico o de negocio imprime su comparación contra la caminata aleatoria en los mismos orígenes y horizontes, y declara partición, orígenes y horizontes (sección 6) |
@@ -247,7 +251,7 @@ trm-forecasting-risk/
 │   └── models/               # modelos entrenados para servir
 ├── 01-experimentation/       # SANDBOX: no importa nada de 02 (paquete `utils`, su pyproject)
 │   ├── utils/                # data, features, models, evaluation, business, paths (lógica de los notebooks)
-│   ├── notebooks/            # 1_1 … 1_5 (sección 3.3)
+│   ├── notebooks/            # 1_1 … 1_6 (sección 3.3)
 │   ├── reports/              # reportes versionados de los experimentos
 │   └── mlruns/               # seguimiento de MLflow (IGNORADO)
 ├── 02-industrialization/     # PRODUCCIÓN: no importa nada de 01 (paquete `trm_forecast`)

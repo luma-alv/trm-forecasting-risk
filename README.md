@@ -47,6 +47,8 @@ Tres reglas guían todo el trabajo:
 | Selección de variables (ruido y forward) y redes MLP, CNN, LSTM y GRU cuantílicas | Hecho (1_4) |
 | Comparación con pruebas (DM, Clark–West, Pesaran–Timmermann), intervalos y valor de negocio | Hecho (1_5) |
 | Pronóstico probabilístico de trayectorias y P(mejor día) | Hecho (1_3, 1_5) |
+| Iteración 2: ensamble CNN + EWMA, estrategias con CVaR y la evaluación única en test | Hecho (1_6) |
+| Forward indicativo y probabilidad de precio objetivo en la app | Hecho |
 | Corrida diaria, API y aplicación web en Docker (local) | Hecho |
 | Despliegue en AWS | Pendiente |
 
@@ -97,6 +99,7 @@ configs/README.md        Qué significa cada sección y clave de base.json
     1_3_dataset_statistical_models  Persistencia, ARIMA, Ridge, GARCH y régimen en validación
     1_4_dataset_deep_learning       Selección de variables y redes (MLP, CNN, LSTM, GRU)
     1_5_predictions_comparison      Pruebas, intervalos, valor de negocio y modelo para producción
+    1_6_predictions_ensemble        Iteración 2: ensamble, estrategias y la única evaluación en test
 02-industrialization/    Producción: paquete trm_forecast (ingesta, objetivo, predict)
 03-serving/              API (FastAPI); solo usa trm_forecast.predict
 04-application/          Aplicación web (Vue, como Labsoft); habla con la API por HTTP
@@ -119,7 +122,7 @@ uv run python -m trm_forecast.data.fred --lags   # fechas de primera publicació
 Los notebooks se corren en orden, porque cada uno lee lo que escribe el anterior:
 
 ```bash
-for nb in 1_1_raw_data_profiling 1_2_raw_data_processing 1_3_dataset_statistical_models 1_4_dataset_deep_learning 1_5_predictions_comparison; do
+for nb in 1_1_raw_data_profiling 1_2_raw_data_processing 1_3_dataset_statistical_models 1_4_dataset_deep_learning 1_5_predictions_comparison 1_6_predictions_ensemble; do
   uv run jupyter nbconvert --to notebook --execute --inplace 01-experimentation/notebooks/$nb.ipynb
 done
 ```
