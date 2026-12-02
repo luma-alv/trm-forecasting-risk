@@ -1,0 +1,187 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Pulso TRM observability: alerts when a pipeline run fails, when no forecast was published for
+  30 hours (freshness), when the API errors, and when the rolling coverage of the 80 % band drops
+  (model drift, the lesson of the 2025 test). One dashboard joins pipeline, model and API health.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      A SUCCEEDED execution is not proof of a good forecast; the custom metrics published by the
+      publish and monitor steps (namespace TRM/Pipeline and TRM/Model) are the evidence.
+    must:
+      - Metric names and dimensions must match what trm_forecast.pipeline.steps publishes.
+
+Parameters:
+  Project:
+    Type: String
+    Default: trm
+    AllowedPattern: "^[a-z][a-z0-9]{1,11}$"
+    Description: Short lowercase project prefix (same as the foundation stack).
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: Deployment environment.
+  CoverageAlarmThreshold:
+    Type: Number
+    Default: 0.7
+    MinValue: 0
+    MaxValue: 1
+    Description: Alarm when the rolling coverage of the nominal 80 % band falls below this share.
+
+Resources:
+  PipelineFailureRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Notify when a Pulso TRM state machine run fails, times out or is aborted.
+      State: ENABLED
+      EventPattern:
+        source: [aws.states]
+        detail-type: [Step Functions Execution Status Change]
+        detail:
+          status: [FAILED, TIMED_OUT, ABORTED]
+          stateMachineArn:
+            - Fn::ImportValue: !Sub "${Project}-${Environment}-DailyPipelineArn"
+            - Fn::ImportValue: !Sub "${Project}-${Environment}-TrainingPipelineArn"
+      Targets:
+        - Id: alerts
+          Arn:
+            Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+          InputTransformer:
+            InputPathsMap:
+              status: $.detail.status
+              name: $.detail.name
+              machine: $.detail.stateMachineArn
+            InputTemplate: '"Pulso TRM run <name> ended <status> (<machine>). Check the execution history and the task logs before re-running."'
+
+  ForecastStaleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Freshness: catches the case nothing fails but nothing runs (disabled schedule, quota).
+          Missing data counts as breaching on purpose.
+    Properties:
+      AlarmDescription: No forecast was published in the last 30 hours.
+      Namespace: TRM/Pipeline
+      MetricName: ForecastsPublished
+      Dimensions:
+        - Name: Environment
+          Value: !Ref Environment
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+      OKActions:
+        - Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+
+  DegradedRunAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A run published a forecast without FRED drivers or the forward (degraded).
+      Namespace: TRM/Pipeline
+      MetricName: DegradedSources
+      Dimensions:
+        - Name: Environment
+          Value: !Ref Environment
+      Statistic: Maximum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+
+  CoverageDriftAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          In the 2025 test the bands covered 71-77 % instead of 80 %. The monitor step scores
+          every matured forecast and publishes the rolling 60-origin coverage; a drop triggers
+          retraining review.
+    Properties:
+      AlarmDescription: Rolling coverage of the nominal 80 % band is below the threshold (drift).
+      Namespace: TRM/Model
+      MetricName: Coverage80Rolling
+      Dimensions:
+        - Name: Environment
+          Value: !Ref Environment
+      Statistic: Average
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: !Ref CoverageAlarmThreshold
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The API Lambda returned errors in the last 5 minutes.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value:
+            Fn::ImportValue: !Sub "${Project}-${Environment}-ApiFunctionName"
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${Project}-${Environment}"
+      DashboardBody: !Sub
+        - |
+          {"widgets": [
+            {"type": "metric", "x": 0, "y": 0, "width": 8, "height": 6,
+             "properties": {"title": "Pipeline runs", "region": "${AWS::Region}", "stat": "Sum", "period": 86400,
+               "metrics": [["AWS/States", "ExecutionsSucceeded", "StateMachineArn", "${DailyArn}"],
+                           [".", "ExecutionsFailed", ".", "."]]}},
+            {"type": "metric", "x": 8, "y": 0, "width": 8, "height": 6,
+             "properties": {"title": "Forecasts published / degraded sources", "region": "${AWS::Region}", "stat": "Sum", "period": 86400,
+               "metrics": [["TRM/Pipeline", "ForecastsPublished", "Environment", "${Environment}"],
+                           [".", "DegradedSources", ".", "."]]}},
+            {"type": "metric", "x": 16, "y": 0, "width": 8, "height": 6,
+             "properties": {"title": "Coverage of the 80 % band (rolling)", "region": "${AWS::Region}", "stat": "Average", "period": 86400,
+               "yAxis": {"left": {"min": 0, "max": 1}},
+               "annotations": {"horizontal": [{"value": 0.8, "label": "nominal"}]},
+               "metrics": [["TRM/Model", "Coverage80Rolling", "Environment", "${Environment}"]]}},
+            {"type": "metric", "x": 0, "y": 6, "width": 8, "height": 6,
+             "properties": {"title": "Pinball loss vs random walk (rolling)", "region": "${AWS::Region}", "stat": "Average", "period": 86400,
+               "metrics": [["TRM/Model", "PinballRolling", "Environment", "${Environment}"],
+                           [".", "PersistenceMaeRolling", ".", "."]]}},
+            {"type": "metric", "x": 8, "y": 6, "width": 8, "height": 6,
+             "properties": {"title": "API requests and errors", "region": "${AWS::Region}", "stat": "Sum", "period": 300,
+               "metrics": [["AWS/Lambda", "Invocations", "FunctionName", "${ApiFunction}"],
+                           [".", "Errors", ".", "."]]}},
+            {"type": "metric", "x": 16, "y": 6, "width": 8, "height": 6,
+             "properties": {"title": "API latency p90 (ms)", "region": "${AWS::Region}", "stat": "p90", "period": 300,
+               "metrics": [["AWS/Lambda", "Duration", "FunctionName", "${ApiFunction}"]]}}
+          ]}
+        - DailyArn:
+            Fn::ImportValue: !Sub "${Project}-${Environment}-DailyPipelineArn"
+          ApiFunction:
+            Fn::ImportValue: !Sub "${Project}-${Environment}-ApiFunctionName"
+
+Outputs:
+  DashboardName:
+    Description: CloudWatch dashboard of pipeline, model and API health.
+    Value: !Ref Dashboard
