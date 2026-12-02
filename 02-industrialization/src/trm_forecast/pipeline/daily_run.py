@@ -49,7 +49,8 @@ from trm_forecast.data.target import business_day_trm, trm_daily_from_certificat
 from trm_forecast.data.validation import DataValidationError
 from trm_forecast.features.insights import driver_summaries, trm_summary
 from trm_forecast.models.forward import forward_levels
-from trm_forecast.models.trajectories import VarianceRecursion, filtered_paths
+from trm_forecast.models.registry import default_spec
+from trm_forecast.models.registry import simulate_levels as registry_simulate
 from trm_forecast.paths import load_config, project_root
 
 MODEL_NAME = "paths_ewma"
@@ -86,23 +87,15 @@ def load_business_day_trm(config: dict, root: Path) -> pd.DataFrame:
 
 
 def simulate_levels(trm: pd.Series, config: dict) -> np.ndarray:
-    """Array (n_paths, horizon) of simulated TRM levels after the last date of ``trm``."""
+    """Array (n_paths, horizon) of simulated TRM levels after the last date of ``trm``.
+
+    The default champion (``trajectories``) through ``models.registry``, the same simulation the
+    AWS steps run, so both routes publish identical paths.
+    """
     settings = config["trajectories"]
+    spec = default_spec(config, config["lake"]["default_model_version"])
     horizon = max(config["evaluation"]["horizons"])
-    returns = np.diff(np.log(trm.to_numpy(dtype=float)))
-    origin = trm.index[-1]
-    # one seed per origin, as in the walk-forward evaluation of 1_3
-    rng = np.random.default_rng([settings["seed"], origin.toordinal()])
-    paths = filtered_paths(
-        returns,
-        VarianceRecursion.ewma(settings["ewma_decay"]),
-        settings["warmup"],
-        horizon,
-        settings["n_paths"],
-        rng,
-        settings["martingale"],
-    )
-    return float(trm.iloc[-1]) * np.exp(paths)
+    return registry_simulate(trm, spec, horizon, settings["n_paths"], settings["seed"])
 
 
 def next_business_days(origin: pd.Timestamp, count: int) -> list[pd.Timestamp]:
@@ -159,9 +152,25 @@ def load_forward(
             settings["usd_rate_series"], api_key, start_date=start.date()
         )
         usd = normalize_fred_observations(raw_frame(download)).set_index("date")["value"]
+    except (IngestionError, DataValidationError, OSError, ValueError):
+        return {"status": "error"}
+    return forward_from_rates(config, origin, spot, dates, cop, usd)
+
+
+def forward_from_rates(
+    config: dict,
+    origin: pd.Timestamp,
+    spot: float,
+    dates: list[pd.Timestamp],
+    cop: pd.Series,
+    usd: pd.Series,
+) -> dict:
+    """Indicative forward per settlement day from the IBR and Fed funds series known at origin."""
+    settings = config["serving"]["forward"]
+    try:
         cop_rate, cop_date = latest_rate(cop, origin, settings["max_rate_age_days"])
         usd_rate, usd_date = latest_rate(usd, origin, settings["max_rate_age_days"])
-    except (IngestionError, DataValidationError, OSError, ValueError):
+    except DataValidationError:
         return {"status": "error"}
     levels = forward_levels(spot, origin, dates, cop_rate, usd_rate, settings["basis_days"])
     return {
@@ -174,20 +183,36 @@ def load_forward(
     }
 
 
-def build_forecast(config: dict, root: Path) -> dict:
-    """Everything the API serves, from data downloaded now."""
+def assemble_forecast(
+    config: dict,
+    trm: pd.Series,
+    levels: np.ndarray,
+    dates: list[pd.Timestamp],
+    forward: dict,
+    drivers: dict,
+    drivers_status: str,
+    model: str = MODEL_NAME,
+) -> dict:
+    """The forecast file the API serves, from the TRM, the simulated levels and the context.
+
+    Parameters
+    ----------
+    trm:
+        TRM per Colombian business day up to the origin (its last date).
+    levels:
+        Simulated TRM levels, one row per path and one column per date in ``dates``.
+    forward, drivers, drivers_status:
+        Outputs of the forward and FRED loaders (empty or an error status when unavailable).
+    model:
+        Name and version of the model that produced ``levels``.
+    """
     serving = config["serving"]
-    trm = load_business_day_trm(config, root)["trm"]
-    origin = trm.index[-1]
-    levels = simulate_levels(trm, config)
-    dates = next_business_days(origin, levels.shape[1])
-    drivers, drivers_status = load_drivers(config, root, origin)
     window = serving["insight_window_days"]
     history = trm.iloc[-serving["history_business_days"] :]
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "model": MODEL_NAME,
-        "origin": origin.date().isoformat(),
+        "model": model,
+        "origin": trm.index[-1].date().isoformat(),
         "origin_trm": float(trm.iloc[-1]),
         "n_paths": int(levels.shape[0]),
         "dates": [day.date().isoformat() for day in dates],
@@ -204,7 +229,7 @@ def build_forecast(config: dict, root: Path) -> dict:
             config["diagnostics"]["ewma_decay"],
             config["diagnostics"]["trading_days_per_year"],
         ),
-        "forward": load_forward(config, root, origin, float(trm.iloc[-1]), dates),
+        "forward": forward,
         "drivers_status": drivers_status,
         "drivers": driver_summaries(
             trm,
@@ -215,6 +240,17 @@ def build_forecast(config: dict, root: Path) -> dict:
         ),
         "paths": levels.round(LEVEL_DECIMALS).tolist(),
     }
+
+
+def build_forecast(config: dict, root: Path) -> dict:
+    """Everything the API serves, from data downloaded now."""
+    trm = load_business_day_trm(config, root)["trm"]
+    origin = trm.index[-1]
+    levels = simulate_levels(trm, config)
+    dates = next_business_days(origin, levels.shape[1])
+    drivers, drivers_status = load_drivers(config, root, origin)
+    forward = load_forward(config, root, origin, float(trm.iloc[-1]), dates)
+    return assemble_forecast(config, trm, levels, dates, forward, drivers, drivers_status)
 
 
 def run(root: Path | None = None) -> dict:

@@ -71,7 +71,7 @@ los resuelve el cronograma del curso]`.
 - **Pendiente:**
   - MASE.
   - ARIMAX y GJR-GARCH.
-  - Despliegue en AWS (`05-deployment/`).
+  - Despliegue en AWS (`05-deployment/`): plantillas y código listos y probados en local; falta desplegar.
 - **Hecho el 2026-12-01 (app):** corrida diaria (02, trayectorias EWMA sin deriva), API (03) y
   aplicación Vue (04), dockerizadas con `docker-compose.yml` en la raíz.
 - **Más detalle:** `README.md` (estado) y `docs/technical-notes.md` (resultados por experimento).
@@ -260,13 +260,14 @@ trm-forecasting-risk/
 │   │   ├── data/             # ingesta, validación, lectores BanRep/FRED, calendario, target.py
 │   │   ├── features/         # exógenas al origen (as-of) e insights descriptivos (insights.py)
 │   │   ├── models/           # promovidos desde 01: trajectories.py, settlement.py; baseline
-│   │   ├── predict.py        # lee el pronóstico diario: la única interfaz que usa 03
-│   │   └── pipeline/         # daily_run.py: descarga, simula y escribe daily_forecast.json
+│   │   ├── predict.py        # lee el pronóstico diario (local o S3): la única interfaz que usa 03
+│   │   ├── storage.py        # almacenamiento local o S3/SSM (TRM_STORAGE)
+│   │   └── pipeline/         # daily_run.py (docker-compose); steps.py y training.py (pasos en AWS)
 │   └── Dockerfile            # servicio batch
 ├── 03-serving/               # API (FastAPI, api.py + Dockerfile); solo importa trm_forecast.predict
 ├── 04-application/           # app Vue 3 + TS + Chart.js (como Labsoft); habla con 03 por HTTP
 ├── docker-compose.yml        # batch (02), api (03, :8000) y frontend (04, :8090)
-├── 05-deployment/            # despliegue AWS (hoy solo README)
+├── 05-deployment/            # despliegue AWS: cloudformation/ (6 stacks), scripts/deploy.sh, README (arquitectura y S3)
 └── docs/
     ├── technical-notes.md    # resultados y supuestos por experimento
     └── decisions.md          # registro de decisiones (sección 5)
@@ -306,7 +307,7 @@ los de Luisa). Su lugar es `01-experimentation/reports/`; `.gitignore` ignora to
 - `00-data/interim/_tmp/fig.png` es basura temporal (ignorada por `00-data/interim/*` en `.gitignore`).
 - `02-industrialization/src/trm_forecasting_risk.egg-info/` es un artefacto; ya está ignorado (`*.egg-info/`).
 - `00-data/raw/banrep/tes_zero_coupon.csv` hay que volver a exportarlo de SUAMECA.
-- `05-deployment/README.md` es un placeholder.
+- `05-deployment/`: plantillas validadas con cfn-lint y código adaptado a S3 (pasos en `pipeline/steps.py`, probados en local); falta desplegar con credenciales válidas (README, sección 8).
 
 ---
 

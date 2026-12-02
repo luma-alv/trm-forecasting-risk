@@ -11,6 +11,8 @@ venv/
 00-data/interim/*
 00-data/processed/*
 00-data/models/*
+00-data/lake/
+00-data/artifacts/
 !00-data/raw/.gitkeep
 !00-data/interim/.gitkeep
 !00-data/processed/.gitkeep

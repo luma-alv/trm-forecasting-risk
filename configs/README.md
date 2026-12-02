@@ -189,3 +189,34 @@ la API.
 
 Las trayectorias usan `trajectories` (EWMA sin deriva: `ewma_decay`, `warmup`, `n_paths`, `seed`,
 `martingale`) y la regla de liquidación usa `trajectories.min_edge`.
+
+## `lake`
+
+Los pasos del pipeline en AWS (`trm_forecast.pipeline.steps`; distribución de S3 en
+`05-deployment/README.md`, sección 2).
+
+- `local_data_root`, `local_artifacts_root`: dónde se escriben el lago y los artefactos cuando
+  `TRM_STORAGE` no es `s3` (ignorados por Git).
+- `forecast_key`: clave del pronóstico vigente en el lago; la API la lee de S3 con
+  `TRM_STORAGE=s3`.
+- `forecast_cache_seconds`: cada cuánto la API consulta el ETag de ese objeto. Solo lo vuelve a
+  descargar si cambió.
+- `default_model_version`: campeón cuando no hay puntero en SSM; `paths_ewma/v1` es la
+  configuración de `trajectories`.
+- `history_quantiles`: cuantiles que se guardan en la tabla `predictions/history/`.
+- `coverage_band`: banda cuya cobertura mide el monitor (10–90 %, nominal 80 %).
+- `monitor_window_origins`: últimos orígenes maduros que califica el monitor.
+- `max_path_move_ratio`: movimiento máximo de una trayectoria frente a la TRM de origen, como
+  fracción, antes de rechazar la predicción.
+
+## `continuous_training`
+
+Entrenamiento continuo (`trm_forecast.pipeline.training`), cada mes.
+
+- `validation_business_days`: los últimos días hábiles que se apartan para validar.
+- `ewma_decays`: candidatos del decaimiento; se elige uno por QLIKE en train. Es el conteo de
+  configuraciones que reporta la evaluación.
+- `eval_paths`, `eval_origin_step`, `eval_quantiles`: trayectorias por origen, separación entre
+  orígenes del walk-forward y cuantiles del pinball.
+- `coverage_target`, `coverage_tolerance`: la regla de promoción exige pinball menor que el
+  campeón y la cobertura de la banda 10–90 % dentro de `target ± tolerance`.

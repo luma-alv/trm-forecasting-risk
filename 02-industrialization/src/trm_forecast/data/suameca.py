@@ -71,8 +71,8 @@ def parse_suameca_series(payload: bytes | str) -> pd.Series:
     return pd.Series([float(point[1]) for point in points], index=dates).sort_index()
 
 
-def download_suameca_series(endpoint: str, series_id: int, timeout_seconds: float) -> pd.Series:
-    """Download and parse one SUAMECA series."""
+def fetch_suameca_payload(endpoint: str, series_id: int, timeout_seconds: float) -> bytes:
+    """Raw SUAMECA REST payload of one series, as returned (kept in raw/ by the pipeline)."""
     url = f"{endpoint}?{urlencode({'idSerie': series_id})}"
     request = Request(
         url, headers={"Accept": "application/json", "User-Agent": "trm-forecasting-risk/0.1"}
@@ -80,4 +80,9 @@ def download_suameca_series(endpoint: str, series_id: int, timeout_seconds: floa
     context = ssl.create_default_context()
     context.load_verify_locations(cadata=SUAMECA_INTERMEDIATE_PEM)
     with urlopen(request, timeout=timeout_seconds, context=context) as response:  # nosec B310: fixed BanRep endpoint
-        return parse_suameca_series(response.read())
+        return response.read()
+
+
+def download_suameca_series(endpoint: str, series_id: int, timeout_seconds: float) -> pd.Series:
+    """Download and parse one SUAMECA series."""
+    return parse_suameca_series(fetch_suameca_payload(endpoint, series_id, timeout_seconds))

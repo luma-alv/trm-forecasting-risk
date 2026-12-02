@@ -467,5 +467,25 @@
       "timeout_seconds": 30
     },
     "max_target_distance_pct": 20
+  },
+  "lake": {
+    "local_data_root": "00-data/lake",
+    "local_artifacts_root": "00-data/artifacts",
+    "forecast_key": "predictions/latest/daily_forecast.json",
+    "forecast_cache_seconds": 60,
+    "default_model_version": "paths_ewma/v1",
+    "history_quantiles": [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95],
+    "coverage_band": [0.1, 0.9],
+    "monitor_window_origins": 60,
+    "max_path_move_ratio": 0.5
+  },
+  "continuous_training": {
+    "validation_business_days": 500,
+    "ewma_decays": [0.9, 0.92, 0.94, 0.96, 0.97, 0.98],
+    "eval_paths": 500,
+    "eval_origin_step": 5,
+    "eval_quantiles": [0.1, 0.5, 0.9],
+    "coverage_target": 0.8,
+    "coverage_tolerance": 0.02
   }
 }

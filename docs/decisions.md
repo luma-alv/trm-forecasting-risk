@@ -153,3 +153,70 @@ Una entrada por decisión de diseño: fecha, decisión, alternativas, evidencia 
 - **Evidencia.** Notebook 1_6. El forward tiene la cola más corta de las estrategias que liquidan
   después del día 1 (CVaR de −54 a −87 COP/USD). Esperar al día 10 tiene la más larga (−166 a −254).
 - **Quién.** Claude, con la aprobación de Santiago (2026-12-02).
+
+## 2026-12-02 · Arquitectura AWS: lago S3 por capas, Step Functions + Fargate y serving serverless
+
+- **Decisión.** El despliegue (`05-deployment/`, seis stacks de CloudFormation):
+  - un lago S3 `raw/ → curated/ → features/ → predictions/ → monitoring/` y un bucket de
+    artefactos con el registro de modelos;
+  - EventBridge Scheduler decide cuándo, Step Functions en qué orden y ECS Fargate (la imagen de
+    02) hace el trabajo;
+  - en SSM Parameter Store, los watermarks, el puntero al campeón y la FRED key;
+  - la API FastAPI en Lambda detrás de HTTP API y la app en S3, ambas detrás de CloudFront;
+  - entrenamiento continuo mensual con una compuerta fijada antes de correr, y CI/CD con GitHub
+    OIDC.
+- **Alternativas.**
+  - Glue/Spark para procesar: descartado, porque son pocos MB al día y obligaría a reescribir el
+    pandas.
+  - Lambda para cada paso: descartado por los límites de 15 minutos y de tamaño de imagen con
+    PyTorch.
+  - Servir con ECS + ALB o App Runner: descartado; cuesta más y la API solo lee un archivo
+    precalculado.
+  - SageMaker Endpoints y MLflow gestionado: descartados por su costo fijo para un modelo que se
+    corre una vez al día.
+  - NAT Gateway: descartado; se usan subredes públicas sin reglas de entrada.
+- **Evidencia.** Clases SI7002 (DataOps BookStore, Understanding ML Production) y la actividad
+  final:
+  - capas del lago, watermarks con límites inferior y superior, metadatos de corrida;
+  - "SUCCEEDED no es evidencia", idempotencia y patrones de inferencia.
+
+  `cfn-lint` 1.61 pasa sin hallazgos. Aún no se ha desplegado.
+- **Quién.** Pedido de Santiago (2026-12-02). Diseño propuesto por Claude
+  `[POR CONFIRMAR con el equipo]`.
+
+## 2026-12-02 · Pipeline en producción: disponibilidad, ventana de validación y regla de promoción
+
+- **Decisión.**
+  - **Disponibilidad.** El pipeline por pasos (`trm_forecast.pipeline.steps`) corta la TRM en
+    `as_of` (la de D se certifica en D−1). El IBR y FRED se cortan en `as_of − banrep.min_lag_days`
+    (decisión en la mañana de D). En un backfill, FRED llega con su vintage actual, no con el de esa
+    fecha: el forward y los conductores de un backfill son indicativos. Las trayectorias usan solo
+    la TRM, así que no se ven afectadas.
+  - **Ventana de validación.** El entrenamiento continuo valida en los últimos 500 días hábiles
+    (hoy desde 2024-11-15), que se cruzan con el test de investigación (2025+).
+    - Es validación de producción, no test. El número del test de 1_6 queda congelado y no es la
+      evidencia de la regla.
+    - El campeón `paths_ewma/v1` (decaimiento 0,94) se eligió en investigación con 2023–2024,
+      nunca con 2025+.
+    - Cada corrida prueba 6 decaimientos (`configurations_tried`). Las corridas mensuales reusan
+      casi los mismos días, así que el conteo acumulado es 6 × número de corridas, y una
+      promoción es optimista en esa proporción (sección 6 del CLAUDE.md).
+  - **Número de trayectorias.** La evaluación usa `eval_paths` (500) para candidato y campeón con
+    las mismas semillas. Por eso la comparación es justa, pero no reproduce las 2000
+    trayectorias publicadas.
+- **Abierto** `[DECISIÓN ABIERTA]`. Lo señaló `leakage-reviewer`:
+  1. La regla de promoción (pinball menor y cobertura 80 % ± 2) no exige significancia, así que
+     una mejora mínima con orígenes traslapados promueve por ruido. Opciones:
+     - una mejora relativa mínima;
+     - Diebold-Mariano con HAC y la corrección de Harvey-Leybourne-Newbold sobre el pinball por
+       origen;
+     - dejarla como está.
+  2. Los días `known_value` (festivos de EE. UU., primer día hábil del año) entran en `evaluate` y
+     `monitor` y favorecen a todos los modelos. Opciones:
+     - excluirlos;
+     - reportar con y sin ellos.
+- **Evidencia.** Corrida local del 2026-12-02 de punta a punta, más un backfill del 2026-11-18.
+  `daily_run` y los pasos publican trayectorias idénticas. Entrenamiento: 98 orígenes, candidato
+  0,92 no promovido (pinball 16,577 frente a 16,575).
+- **Quién.** Claude, a partir de las revisiones `leakage-reviewer` y `python-code-reviewer`
+  `[POR CONFIRMAR con Santiago]`.
