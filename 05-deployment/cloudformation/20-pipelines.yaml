@@ -569,6 +569,8 @@ Resources:
         Crawler: !Ref Crawler
         AlertsTopic:
           Fn::ImportValue: !Sub "${Project}-${Environment}-AlertsTopicArn"
+      # CloudFormation rejects null values, so "ResultPath: null" (discard) cannot be written here:
+      # steps whose result is not needed write it to $.last_step, which each step overwrites
       Definition:
         Comment: Pulso TRM daily inference pipeline
         TimeoutSeconds: 7200
@@ -656,7 +658,7 @@ Resources:
                         BackoffRate: 2
                     Catch:
                       - ErrorEquals: [States.ALL]
-                        ResultPath: null
+                        ResultPath: $.last_step
                         Next: SuamecaDegraded
                     ResultSelector:
                       source: suameca
@@ -699,7 +701,7 @@ Resources:
                         BackoffRate: 2
                     Catch:
                       - ErrorEquals: [States.ALL]
-                        ResultPath: null
+                        ResultPath: $.last_step
                         Next: FredDegraded
                     ResultSelector:
                       source: fred
@@ -733,7 +735,7 @@ Resources:
                         Value.$: $$.Execution.Name
                       - Name: TRM_AS_OF
                         Value.$: $.as_of_date
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Curate
           Curate:
             Type: Task
@@ -757,7 +759,7 @@ Resources:
                         Value.$: $$.Execution.Name
                       - Name: TRM_AS_OF
                         Value.$: $.as_of_date
-            ResultPath: null
+            ResultPath: $.last_step
             Next: BuildFeatures
           BuildFeatures:
             Type: Task
@@ -781,7 +783,7 @@ Resources:
                         Value.$: $$.Execution.Name
                       - Name: TRM_AS_OF
                         Value.$: $.as_of_date
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Predict
           Predict:
             Type: Task
@@ -805,7 +807,7 @@ Resources:
                         Value.$: $$.Execution.Name
                       - Name: TRM_AS_OF
                         Value.$: $.as_of_date
-            ResultPath: null
+            ResultPath: $.last_step
             Next: ValidatePrediction
           ValidatePrediction:
             Type: Task
@@ -829,7 +831,7 @@ Resources:
                         Value.$: $$.Execution.Name
                       - Name: TRM_AS_OF
                         Value.$: $.as_of_date
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Publish
           Publish:
             Type: Task
@@ -855,7 +857,7 @@ Resources:
                         Value.$: $.as_of_date
                       - Name: TRM_INGEST_STATUS
                         Value.$: States.JsonToString($.ingest)
-            ResultPath: null
+            ResultPath: $.last_step
             Next: UpdateCatalog
           UpdateCatalog:
             Type: Task
@@ -864,9 +866,9 @@ Resources:
               Name: ${Crawler}
             Catch:
               - ErrorEquals: [Glue.CrawlerRunningException]
-                ResultPath: null
+                ResultPath: $.last_step
                 Next: Monitor
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Monitor
           Monitor:
             Type: Task
@@ -894,7 +896,7 @@ Resources:
               - ErrorEquals: [States.ALL]
                 ResultPath: $.monitor_error
                 Next: NotifyMonitorFailed
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Done
           NotifyMonitorFailed:
             Type: Task
@@ -903,7 +905,7 @@ Resources:
               TopicArn: ${AlertsTopic}
               Subject: Pulso TRM - monitor failed
               Message.$: States.Format('Run {} published the forecast, but the monitor step failed - {}', $$.Execution.Name, $.monitor_error.Cause)
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Done
           Done:
             Type: Succeed
@@ -967,7 +969,7 @@ Resources:
                     Environment:
                       - Name: TRM_RUN_ID
                         Value.$: $$.Execution.Name
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Train
           Train:
             Type: Task
@@ -989,7 +991,7 @@ Resources:
                     Environment:
                       - Name: TRM_RUN_ID
                         Value.$: $$.Execution.Name
-            ResultPath: null
+            ResultPath: $.last_step
             Next: Evaluate
           Evaluate:
             Type: Task
@@ -1011,7 +1013,7 @@ Resources:
                     Environment:
                       - Name: TRM_RUN_ID
                         Value.$: $$.Execution.Name
-            ResultPath: null
+            ResultPath: $.last_step
             Next: ReadDecision
           ReadDecision:
             Type: Task
@@ -1040,7 +1042,7 @@ Resources:
             ResultPath: $.champion
             Catch:
               - ErrorEquals: [Ssm.ParameterNotFoundException]
-                ResultPath: null
+                ResultPath: $.last_step
                 Next: SetChampion
             Next: KeepPrevious
           KeepPrevious:
@@ -1051,7 +1053,7 @@ Resources:
               Type: String
               Overwrite: true
               Value.$: $.champion.version
-            ResultPath: null
+            ResultPath: $.last_step
             Next: SetChampion
           SetChampion:
             Type: Task
@@ -1061,7 +1063,7 @@ Resources:
               Type: String
               Overwrite: true
               Value.$: $.evaluation.decision.candidate_version
-            ResultPath: null
+            ResultPath: $.last_step
             Next: NotifyPromoted
           NotifyPromoted:
             Type: Task
@@ -1070,7 +1072,7 @@ Resources:
               TopicArn: ${AlertsTopic}
               Subject: Pulso TRM - new champion model
               Message.$: States.Format('Run {} promoted {}. Rollback - copy champion-previous back to champion.', $$.Execution.Name, $.evaluation.decision.candidate_version)
-            ResultPath: null
+            ResultPath: $.last_step
             End: true
           NotifyKept:
             Type: Task
@@ -1079,7 +1081,7 @@ Resources:
               TopicArn: ${AlertsTopic}
               Subject: Pulso TRM - champion kept
               Message.$: States.Format('Run {} did not pass the gate; the champion stays. Report - registry/candidates/run_id={}/evaluation.json', $$.Execution.Name, $$.Execution.Name)
-            ResultPath: null
+            ResultPath: $.last_step
             End: true
 
   # ---------------------------------------------------------------- schedules
