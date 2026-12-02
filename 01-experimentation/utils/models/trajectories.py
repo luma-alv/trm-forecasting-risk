@@ -11,6 +11,9 @@ whole path. Three generators, all random walks in the mean (CLAUDE.md §6, proba
 - ``garch``: the same filtered simulation with GARCH(1,1) parameters (``omega``, ``alpha``,
   ``beta``, mean ``mu``) estimated on returns available at the last refit.
 
+With ``martingale`` the paths are driftless: antithetic shocks and a convexity correction keep
+the expected TRM level at the origin, consistent with persistence as the point forecast.
+
 Returns are decimal log returns (not scaled by 100). Nothing here reads data after the origin:
 callers pass only the history up to it.
 """
@@ -61,12 +64,22 @@ class VarianceRecursion:
 
 
 def bootstrap_paths(
-    returns: np.ndarray, horizon: int, n_paths: int, rng: np.random.Generator
+    returns: np.ndarray,
+    horizon: int,
+    n_paths: int,
+    rng: np.random.Generator,
+    martingale: bool = False,
 ) -> np.ndarray:
-    """Array (n_paths, horizon) of cumulative log returns from i.i.d. resampled returns."""
+    """Array (n_paths, horizon) of cumulative log returns from i.i.d. resampled returns.
+
+    With ``martingale`` the paths have no drift (see ``_draws``) and each step subtracts half
+    the mean squared return, so the expected TRM *level* stays at the origin.
+    """
     values = _checked(returns, 2)
     _check_shape(horizon, n_paths)
-    draws = rng.choice(values, size=(n_paths, horizon), replace=True)
+    draws = _draws(values, n_paths, horizon, rng, martingale)
+    if martingale:
+        draws = draws - 0.5 * np.mean(values**2)
     return np.cumsum(draws, axis=1)
 
 
@@ -77,26 +90,46 @@ def filtered_paths(
     horizon: int,
     n_paths: int,
     rng: np.random.Generator,
+    martingale: bool = False,
 ) -> np.ndarray:
     """Array (n_paths, horizon) of cumulative log returns by filtered historical simulation.
 
     Shocks are resampled from the standardized history, so the fat tails of 1_1 are kept without
     assuming a distribution; each path updates its own variance, so a large simulated move raises
-    the volatility of the following simulated days.
+    the volatility of the following simulated days. With ``martingale`` the mean ``mu`` is
+    dropped, shocks are antithetic, and each step subtracts ``sigma2 * E[z**2] / 2`` so the
+    expected level stays at the origin.
     """
     _check_shape(horizon, n_paths)
     shocks, sigma2_next = recursion.filter(returns, warmup)
-    draws = rng.choice(shocks, size=(n_paths, horizon), replace=True)
+    draws = _draws(shocks, n_paths, horizon, rng, martingale)
+    mean = 0.0 if martingale else recursion.mu
+    convexity = 0.5 * np.mean(shocks**2) if martingale else 0.0
     sigma2 = np.full(n_paths, sigma2_next)
     steps = np.empty((n_paths, horizon))
     for day in range(horizon):
-        steps[:, day] = recursion.mu + np.sqrt(sigma2) * draws[:, day]
-        sigma2 = (
-            recursion.omega
-            + recursion.alpha * (steps[:, day] - recursion.mu) ** 2
-            + recursion.beta * sigma2
-        )
+        innovation = np.sqrt(sigma2) * draws[:, day]
+        steps[:, day] = mean + innovation - convexity * sigma2
+        sigma2 = recursion.omega + recursion.alpha * innovation**2 + recursion.beta * sigma2
     return np.cumsum(steps, axis=1)
+
+
+def _draws(
+    pool: np.ndarray, n_paths: int, horizon: int, rng: np.random.Generator, martingale: bool
+) -> np.ndarray:
+    """Resampled values; with ``martingale``, the second half mirrors the first (antithetic).
+
+    Mirroring makes the draws average exactly zero on every day, which removes the drift of the
+    historical sample (the TRM rose from about 2,000 to 4,800 over train) and cancels most of the
+    simulation noise in expected benefits. It also symmetrizes the shocks; 1_1 found no useful
+    skew (the skewed t adds nothing).
+    """
+    if not martingale:
+        return rng.choice(pool, size=(n_paths, horizon), replace=True)
+    if n_paths % 2:
+        raise ValueError("martingale paths need an even n_paths (antithetic pairs)")
+    half = rng.choice(pool, size=(n_paths // 2, horizon), replace=True)
+    return np.vstack([half, -half])
 
 
 def best_day_probabilities(cumulative_returns: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

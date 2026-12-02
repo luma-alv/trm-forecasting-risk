@@ -18,7 +18,14 @@ from utils.models.trajectories import (
 )
 
 HORIZONS = (1, 2, 3, 4, 5)
-SETTINGS = {"n_paths": 400, "seed": 7, "ewma_decay": 0.94, "warmup": 20, "min_history": 60}
+SETTINGS = {
+    "n_paths": 400,
+    "seed": 7,
+    "ewma_decay": 0.94,
+    "warmup": 20,
+    "min_history": 60,
+    "martingale": False,
+}
 GARCH = {"scale": 100.0, "maxiter": 200, "refit_frequency": 10}
 
 
@@ -133,3 +140,46 @@ def test_best_day_scores_against_a_baseline():
     assert importer["brier_baseline"] == pytest.approx(0.8)
     exporter = scores.set_index("operation").loc["exporter"]
     assert exporter["best_horizon"] == 5 and exporter["brier"] == pytest.approx(2.0)
+
+
+def _drifting_returns() -> np.ndarray:
+    # strong upward drift, like 2008-2022: mean daily return 0.1 %
+    return np.random.default_rng(5).normal(0.001, 0.006, 800)
+
+
+@pytest.mark.parametrize("kind", ["bootstrap", "ewma"])
+def test_martingale_paths_remove_the_historical_drift(kind):
+    returns = _drifting_returns()
+
+    def simulate(martingale):
+        rng = np.random.default_rng(9)
+        if kind == "bootstrap":
+            return bootstrap_paths(returns, 10, 4000, rng, martingale)
+        return filtered_paths(returns, VarianceRecursion.ewma(0.94), 20, 10, 4000, rng, martingale)
+
+    drifting, driftless = simulate(False), simulate(True)
+    # expected level relative to the origin, day by day
+    assert np.exp(drifting[:, -1]).mean() > 1.005
+    np.testing.assert_allclose(np.exp(driftless).mean(axis=0), 1.0, atol=5e-4)
+    # antithetic pairs mirror each other's first step
+    first = np.diff(np.column_stack([np.zeros(4000), driftless]), axis=1)[:, 0]
+    np.testing.assert_allclose(
+        first[:2000] - first[:2000].mean(), -(first[2000:] - first[2000:].mean())
+    )
+
+
+def test_martingale_paths_need_an_even_number_of_paths():
+    with pytest.raises(ValueError):
+        bootstrap_paths(_drifting_returns(), 5, 101, np.random.default_rng(0), martingale=True)
+
+
+def test_driftless_paths_give_no_expected_benefit_from_waiting():
+    result = _result(_levels(360))
+    settings = SETTINGS | {"martingale": True}
+    frame = evaluate_trajectories(result, "ewma", settings, GARCH, HORIZONS, (0.1,))
+    ok = frame.loc[frame["status"] == "ok"]
+    relative = ok["expected_benefit_exporter"] / ok["origin_level"]
+    assert relative.abs().max() < 5e-4
+    np.testing.assert_allclose(
+        ok["expected_benefit_importer"], -ok["expected_benefit_exporter"], atol=1e-9
+    )

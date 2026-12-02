@@ -57,7 +57,7 @@ def evaluate_trajectories(
         ``bootstrap``, ``ewma`` or ``garch`` (see ``utils.models.trajectories``).
     settings:
         The ``trajectories`` section of ``configs/base.yaml`` (``n_paths``, ``seed``,
-        ``ewma_decay``, ``warmup``, ``min_history``).
+        ``ewma_decay``, ``warmup``, ``min_history``, ``martingale``).
     garch_settings:
         The ``garch`` section (``scale``, ``maxiter``, ``refit_frequency``); used by ``garch``.
     horizons, quantiles, partitions:
@@ -160,12 +160,20 @@ def best_day_scores(
 
 def _simulate(method, returns, recursion, settings, horizon, rng):
     if method == "bootstrap":
-        return bootstrap_paths(returns, horizon, settings["n_paths"], rng)
+        return bootstrap_paths(returns, horizon, settings["n_paths"], rng, settings["martingale"])
     if method == "ewma":
         recursion = VarianceRecursion.ewma(settings["ewma_decay"])
     if recursion is None:
         return None
-    return filtered_paths(returns, recursion, settings["warmup"], horizon, settings["n_paths"], rng)
+    return filtered_paths(
+        returns,
+        recursion,
+        settings["warmup"],
+        horizon,
+        settings["n_paths"],
+        rng,
+        settings["martingale"],
+    )
 
 
 def _fit_garch(returns: np.ndarray, garch_settings: dict) -> VarianceRecursion | None:
