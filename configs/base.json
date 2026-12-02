@@ -398,5 +398,34 @@
       "T10YIE",
       "DCOILWTICO"
     ]
+  },
+  "serving": {
+    "trm_start_date": "2007-01-01",
+    "certified_trm_path": "00-data/interim/serving_trm_certified.csv",
+    "forecast_path": "00-data/processed/daily_forecast.json",
+    "run_at_hour": 6,
+    "utc_offset_hours": -5,
+    "history_business_days": 120,
+    "quantiles": [
+      0.05,
+      0.25,
+      0.5,
+      0.75,
+      0.95
+    ],
+    "insight_window_days": 10,
+    "correlation_days": 500,
+    "driver_history_days": 1100,
+    "drivers": [
+      "DCOILBRENTEU",
+      "NASDAQCOM",
+      "DTWEXBGS",
+      "VIXCLS",
+      "DGS10",
+      "DEXMXUS",
+      "DEXBZUS"
+    ],
+    "max_usd_amount": 100000000,
+    "sample_paths": 60
   }
 }

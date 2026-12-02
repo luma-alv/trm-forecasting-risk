@@ -117,3 +117,30 @@ los resultados brutos en COP escalan linealmente con él.
   descartan.
 - `log_return_series`, `diff_series`: retornos logarítmicos para precios e índices, diferencias para
   tasas. DCOILWTICO es diferencia, no retorno: el WTI cerró en −37,63 USD el 2020-04-20.
+
+## `serving`
+
+La corrida diaria (`trm_forecast.pipeline.daily_run`, servicio `batch` de `docker-compose.yml`) y
+la API.
+
+- `trm_start_date`, `certified_trm_path`: la TRM se descarga cada día de datos.gov.co
+  (`data.source`, `ceyp-9c7c`, sin clave) desde esa fecha, y la copia normalizada queda en esa
+  ruta. Cada certificación rige desde su `vigenciadesde` hasta la siguiente; la última, hasta su
+  `vigenciahasta`.
+- `forecast_path`: el único archivo que lee la API (trayectorias, historia e insights). Se
+  reemplaza de forma atómica.
+- `run_at_hour`, `utc_offset_hours`: hora diaria de la corrida en Colombia (UTC−5, sin horario de
+  verano).
+- `history_business_days`: días hábiles de historia que se envían al frontend (velas semanales).
+- `quantiles`: niveles de la TRM simulada que se guardan por día (velas del pronóstico).
+- `insight_window_days`, `correlation_days`, `driver_history_days`: ventana del cambio reciente
+  (TRM y exógenas), días emparejados para la correlación con la TRM y días calendario de historia
+  que se descargan de FRED.
+- `drivers`: series de FRED que se describen en la app. Sin `FRED_API_KEY` el pronóstico corre
+  igual y `drivers_status` lo dice.
+- `max_usd_amount`: monto máximo que acepta la API.
+- `sample_paths`: escenarios de ejemplo que la API envía al frontend para dibujarlos (verdes si
+  terminan por encima de la TRM vigente, rojos si terminan por debajo).
+
+Las trayectorias usan `trajectories` (EWMA sin deriva: `ewma_decay`, `warmup`, `n_paths`, `seed`,
+`martingale`) y la regla de liquidación usa `trajectories.min_edge`.
