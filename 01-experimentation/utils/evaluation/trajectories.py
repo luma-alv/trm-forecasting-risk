@@ -11,9 +11,15 @@ to that origin (``utils.models.trajectories``) and summarised per horizon:
 
 An optional ``drift`` (forecast log changes per origin, e.g. ``evaluate_momentum``) is added to
 the cumulative log returns of every path, so the paths keep their shape but are centred on that
-forecast instead of the origin level. The realised TRM (``actual``) is attached for scoring only;
-it never enters a simulation. Each origin draws from its own seed (``seed`` and the origin date), so results do not depend on the
-order or the subset of origins evaluated.
+forecast instead of the origin level. Optional ``interval_widths`` (iteration 2, the ensemble)
+rescale every horizon's cumulative log returns so the 10-90 % range of the paths equals a width
+given per origin (e.g. a quantile network's ``log(q_0.9 / q_0.1)``); the paths keep their joint
+shape (ranks across paths and the day-to-day dependence) and are re-centred so the expected level
+stays at the origin. With ``touch_pct``, ``p_touch_up`` / ``p_touch_down`` give the share of paths
+whose daily TRM has reached ``origin * (1 +/- touch_pct / 100)`` by each horizon. The realised TRM
+(``actual``) is attached for scoring only; it never enters a simulation. Each origin draws from its
+own seed (``seed`` and the origin date), so results do not depend on the order or the subset of
+origins evaluated.
 """
 
 from __future__ import annotations
@@ -50,6 +56,8 @@ def evaluate_trajectories(
     partitions: tuple[str, ...] = ("validation",),
     drift: dict[str, np.ndarray] | None = None,
     model_name: str | None = None,
+    interval_widths: dict[str, np.ndarray] | None = None,
+    touch_pct: float | None = None,
 ) -> pd.DataFrame:
     """One row per (origin, horizon) with best-day probabilities, benefits and level quantiles.
 
@@ -70,6 +78,11 @@ def evaluate_trajectories(
         Forecast log changes for days ``1 .. max(horizons)`` per origin (ISO date), added to the
         paths; origins without one get status ``no_drift``. ``model_name`` defaults to
         ``paths_<method>``.
+    interval_widths, touch_pct:
+        Target widths, between the lowest and highest of ``quantiles``, of the cumulative log
+        return for days ``1 .. max(horizons)`` per origin (ISO date); origins without one get
+        status ``no_width``. ``touch_pct`` adds the
+        touch probabilities (module docstring).
     """
     if method not in METHODS:
         raise ValueError(f"method must be one of {METHODS}")
@@ -100,6 +113,16 @@ def evaluate_trajectories(
                     status, paths = "no_drift", None
                 else:
                     paths = paths + np.asarray(shift, dtype=float)[:max_horizon]
+            if paths is not None and interval_widths is not None:
+                width = interval_widths.get(origin_date)
+                if width is None or not np.isfinite(width[:max_horizon]).all():
+                    status, paths = "no_width", None
+                else:
+                    paths = rescale_paths(
+                        paths,
+                        np.asarray(width, dtype=float)[:max_horizon],
+                        (min(quantiles), max(quantiles)),
+                    )
         lowest = highest = levels = None
         if paths is not None:
             lowest, highest = best_day_probabilities(paths)
@@ -122,8 +145,31 @@ def evaluate_trajectories(
                 summary |= {
                     quantile_name(q): float(np.quantile(levels[:, day], q)) for q in quantiles
                 }
+                if touch_pct is not None:
+                    up = origin_level * (1 + touch_pct / 100)
+                    down = origin_level * (1 - touch_pct / 100)
+                    summary |= {
+                        "p_touch_up": float(np.mean(levels[:, : day + 1].max(axis=1) >= up)),
+                        "p_touch_down": float(np.mean(levels[:, : day + 1].min(axis=1) <= down)),
+                    }
             rows.append(row | summary)
     return pd.DataFrame(rows)
+
+
+def rescale_paths(
+    paths: np.ndarray, widths: np.ndarray, interval: tuple[float, float]
+) -> np.ndarray:
+    """Cumulative log returns scaled per day to ``widths`` over ``interval``, then re-centred.
+
+    Each day's column is multiplied by ``width / (q_high - q_low)`` of that column, which keeps
+    every path's rank and the correlation between days; subtracting ``log(mean(exp(.)))`` puts the
+    expected level back at the origin (no drift).
+    """
+    low, high = np.quantile(paths, list(interval), axis=0)
+    if (high - low <= 0).any() or (widths <= 0).any():
+        raise ValueError("paths and widths need positive interval ranges")
+    scaled = paths * (widths / (high - low))
+    return scaled - np.log(np.mean(np.exp(scaled), axis=0))
 
 
 def climatological_best_day(levels: pd.Series, horizon: int) -> tuple[np.ndarray, np.ndarray]:
