@@ -113,9 +113,13 @@ trajectories:
   ewma_decay: 0.94
   warmup: 20
   min_history: 60
-  # Smallest advantage that justifies waiting instead of settling on day 1, in the units of
-  # business/settlement.choose_settlement_day (chosen on validation).
-  min_edge: 0.0
+  # Driftless paths: antithetic shocks and a convexity correction keep the expected TRM level at
+  # the origin (the paths otherwise carry the 2008-2022 upward drift that 1_3 rejected).
+  martingale: true
+  # Smallest expected benefit (COP per USD) that justifies waiting instead of settling on day 1
+  # (business/settlement.choose_settlement_day). Placeholder above the simulation noise until the
+  # spread is decided (open decision 4); it should then be the spread.
+  min_edge: 1.0
 selection:
   # Feature selection on train only (notebook 1_4): fit 2008 .. early_stopping_start, score
   # early_stopping_start .. end of train. Candidates are driver changes (r_*, d_*) whose missing
