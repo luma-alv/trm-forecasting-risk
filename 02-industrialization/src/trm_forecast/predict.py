@@ -9,7 +9,9 @@ simulates anything.
 
 Settlement days are the next business days after the origin; day 1 is the reference (open
 decision 3 in CLAUDE.md). For an importer, settling on day d instead of day 1 is worth
-``amount * (TRM_1 - TRM_d)`` COP; for an exporter the opposite.
+``amount * (TRM_1 - TRM_d)`` COP; for an exporter the opposite. The ``strategies`` of
+``settlement_plan`` are the exception: they compare whole ways to settle against today's TRM
+(the price the client sees now), so ``day_1`` there carries the move to the next business day.
 """
 
 from __future__ import annotations
@@ -136,6 +138,7 @@ def settlement_plan(
         "recommended_date": forecast["dates"][chosen],
         "max_expected_gain_cop": float(usd_amount * expected_benefit.max()),
         "days": days,
+        "strategies": _strategies(levels, forward, forecast["origin_trm"], usd_amount, sign),
     }
 
 
@@ -206,6 +209,57 @@ def target_plan(
         "gain_high_cop": _weighted_quantile(gain, weights, UPPER_QUANTILE),
         "p_gain": float(np.sum(weights[gain > 0])),
     }
+
+
+def _strategies(
+    levels: np.ndarray,
+    forward: np.ndarray | None,
+    origin_trm: float,
+    usd_amount: float,
+    sign: float,
+) -> list[dict]:
+    """Ways to settle the whole amount in the window, each against settling at today's TRM.
+
+    ``day_1`` settles on the next business day, ``split`` the same share on every day, ``wait``
+    on the last day and ``forward`` at the last day's indicative forward (no risk). Gains are in
+    COP for ``usd_amount``, positive when better for the client; low and high are the 5 % and
+    95 % quantiles over the paths.
+
+    Parameters
+    ----------
+    levels:
+        TRM paths for the window, one row per path and one column per business day.
+    forward:
+        Indicative forward TRM per window day, or None when it is not available.
+    origin_trm:
+        Today's TRM, the reference of every gain.
+    usd_amount:
+        USD to settle.
+    sign:
+        +1 for an exporter (a higher TRM is better), -1 for an importer.
+    """
+    window = levels.shape[1]
+    prices = {"day_1": levels[:, 0]}
+    if window > 1:
+        prices["split"] = levels.mean(axis=1)
+        prices["wait"] = levels[:, -1]
+    if forward is not None:
+        prices["forward"] = np.full(len(levels), forward[-1])
+    rows = []
+    for key, price in prices.items():
+        gain = usd_amount * sign * (price - origin_trm)
+        rows.append(
+            {
+                "key": key,
+                "horizon": 1 if key == "day_1" else window,
+                "expected_cop": float(usd_amount * price.mean()),
+                "expected_gain_cop": float(gain.mean()),
+                "gain_low_cop": float(np.quantile(gain, LOWER_QUANTILE)),
+                "gain_high_cop": float(np.quantile(gain, UPPER_QUANTILE)),
+                "p_gain": float((gain > 0).mean()),
+            }
+        )
+    return rows
 
 
 def _weighted_quantile(values: np.ndarray, weights: np.ndarray, level: float) -> float:
